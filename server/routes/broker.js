@@ -33,14 +33,29 @@ function publicAccount(a) {
   };
 }
 
+const lastDeployTry = new Map();
+
 async function refreshStatus(acc) {
   try {
     const s = await metaapi.getAccount(acc.external_id);
     if (!s) return acc;
-    if (s.state === 'UNDEPLOYED') await metaapi.deploy(acc.external_id).catch(() => {});
+    let lastError = null;
+    // Ask MetaApi to start the connection, at most once every 5 minutes, and keep its answer for the dashboard.
+    if (s.state === 'UNDEPLOYED' && Date.now() - (lastDeployTry.get(acc.id) || 0) > 5 * 60_000) {
+      lastDeployTry.set(acc.id, Date.now());
+      try {
+        await metaapi.deploy(acc.external_id);
+      } catch (err) {
+        lastError = /top up/i.test(err.message)
+          ? 'MetaApi needs credit on your MetaApi account before it can connect to Exness (their 7-day trial or a top-up). TEMPOFX will connect automatically once that is done.'
+          : err.message;
+      }
+    } else if (s.state === 'UNDEPLOYED') {
+      lastError = acc.last_error;
+    }
     return db.one(
-      'UPDATE broker_accounts SET state = $2, connection_status = $3, region = COALESCE($4, region), updated_at = now() WHERE id = $1 RETURNING *',
-      [acc.id, s.state, s.connectionStatus, s.region]
+      'UPDATE broker_accounts SET state = $2, connection_status = $3, region = COALESCE($4, region), last_error = $5, updated_at = now() WHERE id = $1 RETURNING *',
+      [acc.id, s.state, s.connectionStatus, s.region, lastError]
     );
   } catch {
     return acc;

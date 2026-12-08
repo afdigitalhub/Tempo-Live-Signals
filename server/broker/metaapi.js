@@ -39,7 +39,7 @@ function explain(r, fallback) {
   const msg = (r.json && (r.json.message || (r.json.error && r.json.error.message))) || '';
   console.error(JSON.stringify({ level: 'error', msg: 'MetaApi error', status: r.status, body: String(r.text).slice(0, 400) }));
   if (r.status === 401) return new BrokerError('The broker connection key was rejected. The founder needs to check METAAPI_TOKEN.', 502);
-  if (r.status === 403) return new BrokerError('The broker connection service refused this request (account limit or permissions). ' + msg, 502);
+  if (r.status === 403) return new BrokerError(msg ? `MetaApi: ${msg.replace(/\s*\([0-9a-f]{32}\)$/, '')}` : 'The broker connection service refused this request (account limit or permissions).', 502);
   if (r.status === 400 || r.status === 422) return new BrokerError(msg ? `The broker rejected these details: ${msg}` : 'The broker rejected these details. Check the account number and server name.', 400);
   if (r.status === 429) return new BrokerError('The broker connection service is busy. Please try again in a minute.', 503);
   return new BrokerError(fallback, 502);
