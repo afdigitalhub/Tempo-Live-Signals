@@ -68,6 +68,38 @@ test('weak evidence turns a SELL into WAIT', () => {
   assert.equal(out.report.setupIsConditional, true);
 });
 
+test('a WAIT never shows weak or muddled pending levels', () => {
+  // Target barely below the entry while the stop is far above: not worth showing.
+  const weak = buildReport(sellReading({ top: { decision: 'WAIT' }, setup: { entry_low: 1.0860, entry_high: 1.0870, stop_loss: 1.0895, take_profit_1: 1.0855, take_profit_2: 1.0845 } }));
+  assert.equal(weak.decision, 'WAIT');
+  assert.equal(weak.report.setup, null);
+  assert.equal(weak.report.setupIsConditional, false);
+  assert.match(weak.report.priceNotes[0], /No pending levels yet/);
+  // Stop loss on the wrong side.
+  const muddled = buildReport(sellReading({ top: { decision: 'WAIT' }, setup: { stop_loss: 1.0800 } }));
+  assert.equal(muddled.report.setup, null);
+  // A sound conditional setup is kept.
+  const good = buildReport(sellReading({ top: { decision: 'WAIT' } }));
+  assert.equal(good.report.setupIsConditional, true);
+  assert.ok(good.report.riskReward.tp1 >= 1);
+});
+
+test('a cautious WAIT with a sound, well-evidenced setup becomes a clear trade', () => {
+  const lean = (extra = {}) => sellReading({ top: { decision: 'WAIT', reasons_for: ['The live candle has not closed yet'], side_reasons: ['Lower highs on H4', 'Rejected 1.0895 twice', 'Momentum turning down'], ...extra } });
+  const out = buildReport(lean());
+  assert.equal(out.decision, 'SELL');
+  assert.equal(out.report.downgradedToWait, false);
+  assert.equal(out.report.setupIsConditional, false);
+  assert.deepEqual(out.report.reasonsFor, ['Lower highs on H4', 'Rejected 1.0895 twice', 'Momentum turning down']);
+  assert.ok(out.confidence >= TRADE_THRESHOLD);
+  assert.equal(out.report.setup.stopLoss, 1.0895);
+  // Not enough evidence for that side: it stays WAIT.
+  const weak = buildReport(sellReading({ top: { decision: 'WAIT', side_reasons: ['Lower highs'] }, evidence: { structure_supports: false } }));
+  assert.equal(weak.decision, 'WAIT');
+  // Without the AI's reasons for the side, nothing is promoted.
+  assert.equal(buildReport(sellReading({ top: { decision: 'WAIT' } })).decision, 'WAIT');
+});
+
 test('poor reward to risk turns a trade into WAIT', () => {
   const out = buildReport(sellReading({ setup: { take_profit_1: 1.0850, take_profit_2: 1.0840 } }));
   assert.equal(out.decision, 'WAIT');

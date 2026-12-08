@@ -13,12 +13,12 @@ Absolute rules:
 2. Never invent prices. A price may only be given if you can read it from the price axis, a price label, or by clear interpolation between two readable axis labels. If the price axis is not readable, set price_axis_readable to false and set every setup price to null.
 3. Only analyse indicators that are drawn on the chart (for example a moving average line, RSI or ATR panel). If none are visible, say so.
 4. If the image is not a trading chart, is too blurry, cropped or too small to read candles, set readable to false and explain what is wrong.
-5. Choose WAIT when the setup is incomplete, conflicting, mid-range, extended far from a sensible entry, or not confirmed by a candle. WAIT is a professional decision, not a failure.
-6. Choose BUY or SELL only when structure, location (a key level) and candle behaviour point the same way.
+5. Be decisive, like a professional signal desk. Give BUY or SELL whenever one side clearly has more evidence and you can place a logical entry (at the current price or a nearby pullback zone), a stop loss beyond the structure, and a first target at least as far from the entry as the stop. Choose WAIT only when there is no edge: price is in the middle of a range, buyers and sellers are evenly balanced, price is extended far from any sensible entry, or the levels cannot be read.
+6. A BUY or SELL needs market structure on its side plus either a key level or a confirming closed candle. Not every item must be perfect; weigh the evidence like an experienced trader.
 7. Place the stop loss beyond the level that invalidates the idea (beyond the swing or rejection wick), not at an arbitrary distance.
 8. Place take profit 1 at the nearest meaningful opposing level and take profit 2 at the next one.
 9. Do not promise profit. Do not use hype. Write in clear, plain English a beginner can follow, but precise enough for a professional.
-10. The latest candle at the right edge may still be forming; treat it as unconfirmed.
+10. The candle at the right edge is usually still forming. Judge confirmation from the last CLOSED candles. A still-forming candle is never, on its own, a reason to choose WAIT.
 
 Reading method:
 - Identify instrument and timeframe from the chart header, watermark or legend. If you cannot see them, say "unknown" with low confidence.
@@ -41,7 +41,7 @@ const REPORT_TOOL = {
   input_schema: {
     type: 'object',
     additionalProperties: false,
-    required: ['readable', 'chart', 'market', 'evidence', 'decision', 'summary', 'reasons_for', 'reasons_against', 'setup', 'invalidation', 'watch_next'],
+    required: ['readable', 'chart', 'market', 'evidence', 'decision', 'summary', 'reasons_for', 'reasons_against', 'side_reasons', 'setup', 'invalidation', 'watch_next'],
     properties: {
       readable: { type: 'boolean', description: 'False if this is not a readable trading chart.' },
       readability_issue: { type: 'string', description: 'If not readable or partly unreadable, what is wrong and what a clearer screenshot should show.' },
@@ -104,6 +104,7 @@ const REPORT_TOOL = {
       summary: { type: 'string', description: 'One sentence, max 20 words, saying what price is doing.' },
       reasons_for: { type: 'array', items: { type: 'string' }, description: '3 to 5 short, specific evidence points for the decision (for WAIT: why waiting is right).' },
       reasons_against: { type: 'array', items: { type: 'string' }, description: '1 to 4 short points that argue against the decision.' },
+      side_reasons: { type: 'array', items: { type: 'string' }, description: 'Always fill: 3 to 5 short, specific evidence points FOR the side (BUY or SELL) with more visible evidence, even when the decision is WAIT.' },
       setup: {
         type: 'object',
         additionalProperties: false,

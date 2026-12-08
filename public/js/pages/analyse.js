@@ -80,7 +80,7 @@ function reportView(a, { onRerun, onDelete, onOutcome }) {
   const s = r.setup;
   const rr = r.riskReward || {};
   // A WAIT with levels is a pending order idea: which side it leans to, read from the levels themselves.
-  const leaning = d === 'WAIT' && s && s.stopLoss !== null && s.takeProfit1 !== null ? (s.stopLoss > s.takeProfit1 ? 'SELL' : 'BUY') : null;
+  const leaning = d === 'WAIT' && s && s.stopLoss !== null && s.takeProfit1 !== null && Number(rr.tp1) >= 1 ? (s.stopLoss > s.takeProfit1 ? 'SELL' : 'BUY') : null;
   const setupScore = r.confidence.setupScore ?? r.confidence.score;
 
   const head = h('div', { class: 'r-head' },

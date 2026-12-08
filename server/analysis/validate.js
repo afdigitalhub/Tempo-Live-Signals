@@ -113,7 +113,7 @@ function checkSetup(decision, s, chart) {
   if (isNum(lo) && isNum(hi) && hi > lo) {
     const pad = (hi - lo) * 0.5;
     const outside = [['Entry', el], ['Stop loss', sl], ['Take profit 1', tp1]].filter(([, v]) => v !== null && (v < lo - pad || v > hi + pad));
-    if (outside.length) problems.push(`${outside.map((o) => o[0]).join(', ')} fall outside the prices visible on the chart.`);
+    if (outside.length) problems.push(`${outside.map((o) => o[0]).join(', ')} ${outside.length === 1 ? 'falls' : 'fall'} outside the prices visible on the chart.`);
     // The second target is an extended target: it may sit beyond the visible chart.
     // It never cancels a trade; a far-off value is dropped, a slightly-off one is kept with a note.
     if (tp2 !== null && (tp2 < lo - pad || tp2 > hi + pad)) {
@@ -200,6 +200,48 @@ function buildReport(raw, hints = {}) {
     if (downgrades.length) decision = 'WAIT';
   }
 
+  // The AI said WAIT, but its own reading leans one way with a complete, sound setup that passes
+  // exactly the same checks as any BUY or SELL: give the trader that trade instead of a WAIT.
+  let promoted = false;
+  if (aiDecision === 'WAIT' && setup && !problems.length) {
+    const { entryLow: a, entryHigh: b, stopLoss: stop, takeProfit1: t1 } = setup;
+    const side = [a, b, stop, t1].every(isNum) ? (stop > b && a > t1 ? 'SELL' : stop < a && b < t1 ? 'BUY' : null) : null;
+    const ev = raw.evidence || {};
+    const sideReasons = cleanList(raw.side_reasons, 6);
+    const asTrade = side ? scoreEvidence(raw.evidence, {
+      instrumentLow: !hints.instrument && chart.instrument_confidence === 'low',
+      timeframeLow: !hints.timeframe && chart.timeframe_confidence === 'low',
+      rr1,
+    }) : null;
+    if (side && sideReasons.length >= 2 && isNum(rr1) && rr1 >= MIN_RR_TP1 && asTrade.score >= TRADE_THRESHOLD
+        && ev.structure_supports && (ev.at_key_level || ev.confirmation_candle)) {
+      decision = side;
+      promoted = true;
+      evidence.score = asTrade.score;
+      evidence.checks = asTrade.checks;
+      evidence.penalties = asTrade.penalties;
+      raw = { ...raw, reasons_for: sideReasons, reasons_against: [], wait_trigger: '' };
+      if (side === 'BUY' && isNum(setup.takeProfit2) && setup.takeProfit2 <= setup.takeProfit1) setup.takeProfit2 = null;
+      if (side === 'SELL' && isNum(setup.takeProfit2) && setup.takeProfit2 >= setup.takeProfit1) setup.takeProfit2 = null;
+    }
+  }
+
+  // A WAIT shows pending levels only when they would make a sound trade once the trigger happens:
+  // complete, on the right sides of the entry, readable from the chart, and paying at least the risk.
+  let finalSetup = setup;
+  let finalRR = promoted ? (({ rr1: x, rr2: y }) => ({ tp1: x, tp2: y }))(riskReward(setup)) : { tp1: rr1, tp2: rr2 };
+  let finalNotes = [...(decision === 'WAIT' ? problems : []), ...notes];
+  if (decision === 'WAIT' && setup) {
+    const { entryLow: a, entryHigh: b, stopLoss: stop, takeProfit1: t1 } = setup;
+    const complete = [a, b, stop, t1].every(isNum);
+    const ordered = complete && ((stop > b && a > t1) || (stop < a && b < t1));
+    if (problems.length || !ordered || !(isNum(rr1) && rr1 >= MIN_RR_TP1)) {
+      finalSetup = null;
+      finalRR = { tp1: null, tp2: null };
+      finalNotes = ['No pending levels yet: a trade here would not pay enough for its risk, or its levels are not clear. Wait for the trigger, then analyse a fresh screenshot.'];
+    }
+  }
+
   // The percentage shown on the card.
   // BUY/SELL: how much of the evidence checklist the chart meets for that direction.
   // WAIT: how clearly the chart falls short of a tradeable setup (a setup close to the threshold gives a lower WAIT confidence).
@@ -217,8 +259,8 @@ function buildReport(raw, hints = {}) {
     report: {
       decision,
       aiDecision,
-      downgradedToWait: decision !== aiDecision,
-      downgradeReasons: decision !== aiDecision ? downgrades : [],
+      downgradedToWait: decision === 'WAIT' && decision !== aiDecision,
+      downgradeReasons: decision === 'WAIT' && decision !== aiDecision ? downgrades : [],
       instrument,
       timeframe,
       detected: {
@@ -242,10 +284,10 @@ function buildReport(raw, hints = {}) {
       priceAxisReadable: Boolean(chart.price_axis_readable),
       lastPrice: chart.price_axis_readable && isNum(chart.last_price) ? chart.last_price : null,
       precision,
-      setup,
-      setupIsConditional: decision === 'WAIT' && Boolean(setup),
-      riskReward: { tp1: rr1, tp2: rr2 },
-      priceNotes: [...(decision === 'WAIT' ? problems : []), ...notes],
+      setup: finalSetup,
+      setupIsConditional: decision === 'WAIT' && Boolean(finalSetup),
+      riskReward: finalRR,
+      priceNotes: finalNotes,
       summary: cleanText(raw.summary),
       reasonsFor: cleanList(raw.reasons_for, 6),
       reasonsAgainst: cleanList(raw.reasons_against, 5).concat(evidence.conflicts.filter((c) => !cleanList(raw.reasons_against, 5).includes(c))).slice(0, 6),
