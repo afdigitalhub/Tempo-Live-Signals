@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { riskPanel } from './risk.js';
 import { h, clear, icon, toast, fmtPrice, timeAgo, dateTime, loading, errorBlock } from '../ui.js';
 
 const ACCEPT = ['image/png', 'image/jpeg', 'image/webp'];
@@ -125,7 +126,11 @@ function reportView(a, { onRerun, onDelete, onOutcome }) {
         h('div', { class: 'engine-chips' }, r.engines.map((e) => h('span', { class: `engine-chip ${e.decision || 'none'}` }, e.name, e.decision ? `: ${e.decision}` : ''))))
     : null;
 
-  const card = h('article', { class: `report ${d}` }, head, summary, levels, why, engines,
+  const side = d === 'BUY' || d === 'SELL' ? d : leaning;
+  const complete = s && [s.entryLow, s.entryHigh, s.stopLoss].every((v) => v !== null && v !== undefined);
+  const plan = side && complete ? riskPanel({ report: r, side }) : null;
+
+  const card = h('article', { class: `report ${d}` }, head, summary, levels, plan, why, engines,
     d === 'WAIT' && !leaning && r.waitTrigger ? h('div', { class: 'r-trigger' }, h('b', null, 'What would change this: '), r.waitTrigger) : null);
 
   const m = r.market;

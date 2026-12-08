@@ -628,3 +628,23 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .r-pending-box.SELL { border-left: 3px solid var(--sell, #ff5a6e); }
 .r-pending-box.BUY { border-left: 3px solid var(--buy, #22d39a); }
 .r-pending-box em { font-style: normal; color: var(--muted, #8fa3c4); font-size: 13px; }
+
+/* Lot size and trade plan on a signal */
+.risk { border-top: 1px solid rgba(255, 255, 255, .08); margin-top: 20px; padding-top: 18px; display: grid; gap: 22px; }
+.risk h3 { font-size: 15px; font-weight: 700; margin-bottom: 12px; }
+.risk-inputs { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 520px) { .risk-inputs { grid-template-columns: 1fr 1fr; align-items: end; } }
+.risk-out { margin-top: 14px; display: grid; gap: 12px; }
+.risk-lot { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 16px; border-radius: 14px; background: rgba(59, 123, 255, .12); border: 1px solid rgba(59, 123, 255, .35); }
+.risk-lot span { color: var(--muted); font-weight: 600; }
+.risk-lot b { font-size: 30px; font-weight: 800; color: #fff; letter-spacing: -.01em; }
+.risk-lines { display: grid; gap: 8px; }
+.risk-lines > div { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; align-items: baseline; }
+.risk-lines span { color: #c6d1e4; }
+.risk-lines b { font-size: 17px; text-align: right; }
+.risk-lines em { grid-column: 1 / -1; font-style: normal; font-size: 12.5px; color: var(--muted); margin-top: -2px; }
+.risk-warn { font-size: 14px; line-height: 1.5; }
+.plan { margin: 0; padding-left: 22px; display: grid; gap: 10px; }
+.plan li { color: #d8dde7; line-height: 1.5; }
+.plan li::marker { color: var(--muted); font-weight: 700; }
+.risk.SELL .plan li b:first-child { color: #fff; }
