@@ -4,13 +4,15 @@ const config = require('../config');
 const { HttpError } = require('./http');
 
 // Content Security Policy: only our own scripts run. Fonts come from Google Fonts.
+// TradingView hosts are allowed only so the live chart widget can load (script + its iframe).
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' https://s3.tradingview.com",
   "style-src 'self' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob:",
   "connect-src 'self'",
+  "frame-src https://*.tradingview.com https://*.tradingview-widget.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

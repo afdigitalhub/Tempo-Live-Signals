@@ -104,7 +104,13 @@ function reportView(a, { onRerun, onDelete, onOutcome }) {
         bullets(r.downgradeReasons))
     : null;
 
-  const card = h('article', { class: `report ${d}` }, head, summary, levels, why,
+  const engines = Array.isArray(r.engines) && r.engines.length
+    ? h('div', { class: 'r-engines' },
+        h('span', { class: 'r-consensus' }, r.consensus || ''),
+        h('div', { class: 'engine-chips' }, r.engines.map((e) => h('span', { class: `engine-chip ${e.decision || 'none'}` }, e.name, e.decision ? `: ${e.decision}` : ''))))
+    : null;
+
+  const card = h('article', { class: `report ${d}` }, head, summary, levels, why, engines,
     d === 'WAIT' && r.waitTrigger ? h('div', { class: 'r-trigger' }, h('b', null, 'What would change this: '), r.waitTrigger) : null);
 
   const m = r.market;

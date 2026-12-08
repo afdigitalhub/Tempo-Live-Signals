@@ -259,4 +259,87 @@ function buildReport(raw, hints = {}) {
   };
 }
 
-module.exports = { buildReport, normalizeInstrument, normalizeTimeframe, scoreEvidence, TRADE_THRESHOLD };
+// Combines the checked reports from several AI engines into one final report.
+// Rules: engines that disagree on direction (one BUY, one SELL) give WAIT; a BUY or SELL needs a
+// majority of the engines that answered; agreement raises confidence slightly; the final levels come
+// from the strongest agreeing report (already validated by buildReport).
+function combineReports(results, hints = {}) {
+  const ok = [];
+  const failed = [];
+  for (const r of results) {
+    if (r.error) {
+      failed.push({ engine: r.label, reason: r.error.message });
+      continue;
+    }
+    try {
+      ok.push({ ...buildReport(r.raw, hints), engine: r.label, model: r.model, ms: r.ms });
+    } catch (err) {
+      failed.push({ engine: r.label, reason: 'Returned an unusable answer.' });
+    }
+  }
+  const completed = ok.filter((o) => o.status === 'completed');
+  if (!completed.length) {
+    const unclear = ok.find((o) => o.status === 'needs_clearer_image');
+    if (unclear) return { ...unclear, engines: ok.map(engineSummary), failedEngines: failed };
+    const first = results.find((r) => r.error);
+    const err = new Error(first ? first.error.message : 'No analysis engine returned a result.');
+    err.retryable = Boolean(first && first.error.retryable);
+    throw err;
+  }
+
+  const engines = ok.map(engineSummary);
+  const votes = { BUY: completed.filter((o) => o.decision === 'BUY'), SELL: completed.filter((o) => o.decision === 'SELL'), WAIT: completed.filter((o) => o.decision === 'WAIT') };
+  const n = completed.length;
+  const best = (list) => list.slice().sort((a, b) => (b.report.confidence.setupScore || 0) - (a.report.confidence.setupScore || 0))[0];
+  const avg = (list) => Math.round(list.reduce((s, o) => s + o.confidence, 0) / list.length);
+
+  let chosen;
+  let decision;
+  let confidence;
+  const reasons = [];
+  if (votes.BUY.length && votes.SELL.length) {
+    chosen = best(completed);
+    decision = 'WAIT';
+    confidence = Math.max(50, Math.min(80, avg(completed)));
+    reasons.push(`The AI engines disagree: ${votes.BUY.map((o) => o.engine).join(', ')} ${votes.BUY.length > 1 ? 'see' : 'sees'} a BUY and ${votes.SELL.map((o) => o.engine).join(', ')} ${votes.SELL.length > 1 ? 'see' : 'sees'} a SELL.`);
+  } else {
+    const dir = votes.BUY.length ? 'BUY' : votes.SELL.length ? 'SELL' : null;
+    if (dir && votes[dir].length > n / 2) {
+      chosen = best(votes[dir]);
+      decision = dir;
+      confidence = Math.min(95, avg(votes[dir]) + (votes[dir].length === n && n > 1 ? 5 : 0));
+    } else if (dir) {
+      chosen = best(votes[dir]);
+      decision = 'WAIT';
+      confidence = avg(votes.WAIT);
+      reasons.push(`Only ${votes[dir].length} of ${n} AI engines see a ${dir}; the others say wait.`);
+    } else {
+      chosen = best(votes.WAIT);
+      decision = 'WAIT';
+      confidence = Math.min(95, avg(votes.WAIT) + (n > 1 ? 3 : 0));
+    }
+  }
+
+  const report = { ...chosen.report };
+  if (decision !== chosen.decision) {
+    report.downgradedToWait = true;
+    report.aiDecision = chosen.decision;
+    report.downgradeReasons = [...reasons, ...(report.downgradeReasons || [])];
+    report.setupIsConditional = Boolean(report.setup);
+    report.waitTrigger = report.waitTrigger || 'Wait until the chart gives a clearer signal that the engines agree on.';
+  }
+  report.decision = decision;
+  report.confidence = { ...report.confidence, score: confidence };
+  report.engines = engines;
+  report.failedEngines = failed;
+  const agree = completed.filter((o) => o.decision === decision).length;
+  report.consensus = n > 1 ? `${agree} of ${n} AI engines agree on ${decision}.` : `Analysed by ${chosen.engine}.`;
+
+  return { status: 'completed', instrument: chosen.instrument, timeframe: chosen.timeframe, decision, confidence, report, model: ok.map((o) => o.model).join(' + ') };
+}
+
+function engineSummary(o) {
+  return { name: o.engine, model: o.model, decision: o.decision || null, confidence: Number.isInteger(o.confidence) ? o.confidence : null, ms: o.ms, status: o.status };
+}
+
+module.exports = { buildReport, combineReports, normalizeInstrument, normalizeTimeframe, scoreEvidence, TRADE_THRESHOLD };

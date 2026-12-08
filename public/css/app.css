@@ -544,3 +544,20 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .r-why h3 { font-size: 15px; font-weight: 700; letter-spacing: .06em; }
 .r-why .blist li { font-size: 16px; color: #d8dde7; }
 .wait-score { display: none; }
+
+/* Live chart */
+.chart-chips { margin-bottom: 10px; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+.chart-chips .chip { flex: none; }
+.tv-holder { height: min(72vh, 680px); min-height: 420px; border-radius: 18px; overflow: hidden; border: 1px solid var(--line-soft); background: var(--navy); margin-top: 6px; }
+.tradingview-widget-container { height: 100%; width: 100%; }
+.tradingview-widget-container__widget { height: calc(100% - 28px); width: 100%; }
+.tradingview-widget-copyright { height: 28px; display: flex; align-items: center; padding: 0 12px; font-size: 12px; }
+.tradingview-widget-copyright a { color: var(--muted); }
+.chart-status { font-size: 13px; margin-top: 10px; }
+@media (max-width: 860px) { .tv-holder { height: 62vh; min-height: 380px; } }
+
+.r-engines { margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, .08); display: grid; gap: 8px; }
+.r-consensus { font-size: 13.5px; color: #c6d1e4; font-weight: 600; }
+.engine-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.engine-chip { font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: rgba(255, 255, 255, .06); color: #c6d1e4; }
+.engine-chip.BUY { color: var(--buy); } .engine-chip.SELL { color: var(--sell); } .engine-chip.WAIT { color: var(--wait); }

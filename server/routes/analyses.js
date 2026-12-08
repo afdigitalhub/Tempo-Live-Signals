@@ -6,8 +6,8 @@ const { HttpError, bad, notFound } = require('../lib/http');
 const { requireUser } = require('../lib/router');
 const { audit, UUID_RE, getConfig } = require('../lib/common');
 const { storeImage } = require('./profile');
-const { analyseImage, AnalysisError } = require('../analysis/provider');
-const { buildReport, normalizeInstrument, normalizeTimeframe } = require('../analysis/validate');
+const { analyseAll, AnalysisError } = require('../analysis/provider');
+const { combineReports, normalizeInstrument, normalizeTimeframe } = require('../analysis/validate');
 
 const MAX_CONCURRENT = 4;
 let running = 0;
@@ -41,23 +41,18 @@ async function processAnalysis(id) {
   if (!row) return;
   const hints = { instrument: row.user_instrument || null, timeframe: row.user_timeframe || null };
   try {
-    let result;
-    try {
-      result = await analyseImage({ image: row.data, mime: row.mime, hints });
-    } catch (err) {
-      if (!(err instanceof AnalysisError) || !err.retryable) throw err;
-      await new Promise((r) => setTimeout(r, config.isTest ? 10 : 2500));
-      result = await analyseImage({ image: row.data, mime: row.mime, hints });
-    }
-    const out = buildReport(result.raw, hints);
+    // All connected AI engines read the chart at the same time; their checked answers are combined.
+    const results = await analyseAll({ image: row.data, mime: row.mime, hints });
+    const out = combineReports(results, hints);
     await db.query(
       `UPDATE analyses SET status = $2, instrument = $3, timeframe = $4, decision = $5, confidence = $6, report = $7,
               model = $8, duration_ms = $9, completed_at = now() WHERE id = $1`,
-      [id, out.status, out.instrument, out.timeframe, out.decision || null, Number.isInteger(out.confidence) ? out.confidence : null, out.report, result.model, Date.now() - started]
+      [id, out.status, out.instrument, out.timeframe, out.decision || null, Number.isInteger(out.confidence) ? out.confidence : null, out.report, out.model || null, Date.now() - started]
     );
   } catch (err) {
-    const message = err instanceof AnalysisError ? err.message : 'The analysis could not be completed. Please try again.';
-    if (!(err instanceof AnalysisError)) console.error(JSON.stringify({ level: 'error', msg: 'analysis failed', id, error: err.message }));
+    const known = err instanceof AnalysisError || err.retryable !== undefined;
+    const message = known ? err.message : 'The analysis could not be completed. Please try again.';
+    if (!known) console.error(JSON.stringify({ level: 'error', msg: 'analysis failed', id, error: err.message }));
     await db.query(`UPDATE analyses SET status = 'failed', error = $2, duration_ms = $3, completed_at = now() WHERE id = $1`, [id, message, Date.now() - started]);
   }
 }

@@ -37,17 +37,34 @@ const config = {
     apiKey: clean(process.env.MARKET_DATA_API_KEY),
   },
   ai: (() => {
-    const apiKey = clean(process.env.AI_API_KEY);
-    // The provider is recognised from the key itself: Google keys start with "AIza" (older) or "AQ." (newer),
-    // Anthropic keys with "sk-ant-".
-    const guessed = apiKey.startsWith('AIza') || apiKey.startsWith('AQ.') ? 'gemini' : apiKey.startsWith('sk-ant-') ? 'anthropic' : '';
-    const provider = clean(process.env.AI_PROVIDER) || guessed;
-    const defaults = { gemini: 'gemini-3.5-flash', anthropic: 'claude-sonnet-5-5' };
-    let model = clean(process.env.AI_MODEL);
-    // Ignore a model name that belongs to the other provider.
-    if (provider === 'gemini' && !model.startsWith('gemini')) model = defaults.gemini;
-    if (provider === 'anthropic' && !model.startsWith('claude')) model = defaults.anthropic;
-    return { provider, apiKey, model };
+    // Every AI engine with a key becomes part of the analysis brain. Keys are recognised by their prefix:
+    // Google "AIza…"/"AQ.…", OpenAI "sk-…", Anthropic "sk-ant-…".
+    const detect = (key) => (key.startsWith('AIza') || key.startsWith('AQ.') ? 'gemini' : key.startsWith('sk-ant-') ? 'anthropic' : key.startsWith('sk-') ? 'openai' : '');
+    const defaults = { gemini: 'gemini-3.5-flash', openai: 'gpt-5.1', anthropic: 'claude-sonnet-5-5' };
+    const labels = { gemini: 'Google Gemini', openai: 'OpenAI ChatGPT', anthropic: 'Anthropic Claude' };
+    const modelFor = (provider, wanted) => {
+      const prefix = { gemini: 'gemini', openai: 'gpt', anthropic: 'claude' }[provider];
+      return wanted && (wanted.startsWith(prefix) || (provider === 'openai' && /^o\d/.test(wanted))) ? wanted : defaults[provider];
+    };
+    const primaryKey = clean(process.env.AI_API_KEY);
+    const primaryProvider = clean(process.env.AI_PROVIDER) || detect(primaryKey);
+    const candidates = [
+      [primaryProvider, primaryKey, clean(process.env.AI_MODEL)],
+      ['gemini', clean(process.env.GEMINI_API_KEY), clean(process.env.GEMINI_MODEL)],
+      ['openai', clean(process.env.OPENAI_API_KEY), clean(process.env.OPENAI_MODEL)],
+      ['anthropic', clean(process.env.ANTHROPIC_API_KEY), clean(process.env.ANTHROPIC_MODEL)],
+    ];
+    const engines = [];
+    for (const [provider, apiKey, model] of candidates) {
+      if (!apiKey || !labels[provider] || engines.some((e) => e.provider === provider)) continue;
+      engines.push({ id: provider, provider, label: labels[provider], apiKey, model: modelFor(provider, model) });
+    }
+    return {
+      provider: primaryProvider === 'test-fixture' ? 'test-fixture' : engines[0] ? engines[0].provider : '',
+      apiKey: engines[0] ? engines[0].apiKey : '',
+      model: engines[0] ? engines[0].model : '',
+      engines,
+    };
   })(),
 
   limits: {
@@ -65,8 +82,9 @@ config.services = function services() {
       provider: config.marketData.provider || null,
     },
     ai: {
-      configured: config.ai.provider === 'test-fixture' ? config.isTest : Boolean(['anthropic', 'gemini'].includes(config.ai.provider) && config.ai.apiKey),
+      configured: config.ai.provider === 'test-fixture' ? config.isTest : config.ai.engines.length > 0,
       provider: config.ai.provider || null,
+      engines: config.ai.provider === 'test-fixture' ? ['Test engine'] : config.ai.engines.map((e) => e.label),
     },
   };
 };

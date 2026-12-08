@@ -60,7 +60,7 @@ async function loadPage(name) {
     reset: () => import('./pages/auth.js'),
     analyse: () => import('./pages/analyse.js'),
     dashboard: () => import('./pages/dashboard.js'),
-    chart: () => import('./pages/upcoming.js'),
+    chart: () => import('./pages/chart.js'),
     journal: () => import('./pages/upcoming.js'),
     account: () => import('./pages/account.js'),
     admin: () => import('./pages/admin.js'),
