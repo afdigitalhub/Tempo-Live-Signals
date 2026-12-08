@@ -7,20 +7,24 @@ const TIMEFRAMES = ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1', 'W1'];
 
 // Makes phone screenshots small enough to upload quickly without losing chart detail.
 async function prepareImage(file) {
-  if (ACCEPT.includes(file.type) && file.size <= 4 * 1024 * 1024) return file;
+  // Charts stay perfectly readable at 1600 px; smaller images upload and analyse faster on mobile data.
   let bitmap;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
+    if (ACCEPT.includes(file.type) && file.size <= MAX_BYTES) return file;
     throw new Error('This file could not be opened as an image. Please use a PNG, JPG or WebP screenshot.');
   }
-  const maxSide = 2400;
+  const maxSide = 1600;
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  if (scale === 1 && ACCEPT.includes(file.type) && file.size <= 1.5 * 1024 * 1024) return file;
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.92));
+  const g = canvas.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.9));
   if (!blob || blob.size > MAX_BYTES) throw new Error('This image is too large. Please upload a screenshot under 8 MB.');
   return blob;
 }

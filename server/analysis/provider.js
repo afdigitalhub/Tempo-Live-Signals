@@ -68,13 +68,16 @@ const GEMINI_CANDIDATES = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3-fla
 const modelHealth = new Map(); // model -> { ok, ms, at }
 
 function geminiModelsFor(engine) {
+  // Preference order = quality order (the configured model first, the lighter "lite" model last).
   const list = [...new Set([engine.model, ...GEMINI_CANDIDATES])];
   const healthy = list.filter((m) => modelHealth.get(m)?.ok);
+  const fastest = healthy.length ? Math.min(...healthy.map((m) => modelHealth.get(m).ms)) : 0;
+  // A stronger model is preferred unless it is clearly slower (more than 4 seconds behind the fastest).
+  const preferred = healthy.filter((m) => modelHealth.get(m).ms <= fastest + 4000);
+  const slower = healthy.filter((m) => !preferred.includes(m));
   const unknown = list.filter((m) => !modelHealth.has(m));
-  // Healthy models first (fastest first), then untested ones; models known to be failing go last.
-  healthy.sort((a, b) => modelHealth.get(a).ms - modelHealth.get(b).ms);
   const failing = list.filter((m) => modelHealth.has(m) && !modelHealth.get(m).ok);
-  return [...healthy, ...unknown, ...failing];
+  return [...preferred, ...slower, ...unknown, ...failing];
 }
 
 async function pingGemini(engine, model, timeoutMs = 15_000) {
@@ -255,7 +258,9 @@ async function probe() {
           const keyProblem = pings.find((p) => p.status === 400 || p.status === 401 || p.status === 403);
           throw keyProblem ? commonError(engine, keyProblem.status, keyProblem.text) : new AnalysisError('Google did not answer the connection check. It may be busy; analyses will retry automatically.');
         }
-        results.push({ engine: engine.id, label: engine.label, model: working[0].model, ok: true, ms: working[0].ms, models: pings.map((p) => ({ model: p.model, ok: p.ok, ms: p.ms })) });
+        const chosen = geminiModelsFor(engine)[0];
+        const chosenPing = pings.find((p) => p.model === chosen) || working[0];
+        results.push({ engine: engine.id, label: engine.label, model: chosenPing.model, ok: true, ms: chosenPing.ms, models: pings.map((p) => ({ model: p.model, ok: p.ok, ms: p.ms })) });
       } else {
         results.push({ engine: engine.id, label: engine.label, model: engine.model, ok: true, note: 'checked on first analysis' });
       }
