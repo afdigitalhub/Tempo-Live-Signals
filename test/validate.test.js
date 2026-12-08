@@ -43,10 +43,21 @@ test('unreadable price axis means no prices and no trade', () => {
   assert.ok(out.report.downgradeReasons.some((m) => m.includes('price scale')));
 });
 
-test('prices outside the visible chart are rejected', () => {
-  const out = buildReport(sellReading({ setup: { take_profit_2: 0.95 } }));
+test('entry, stop or first target outside the visible chart are rejected', () => {
+  const out = buildReport(sellReading({ setup: { take_profit_1: 0.95 } }));
   assert.equal(out.decision, 'WAIT');
   assert.ok(out.report.downgradeReasons.some((m) => m.includes('outside the prices visible')));
+});
+
+test('a second target beyond the chart never cancels a good trade', () => {
+  const far = buildReport(sellReading({ setup: { take_profit_2: 0.95 } }));
+  assert.equal(far.decision, 'SELL');
+  assert.equal(far.report.setup.takeProfit2, null, 'an impossible second target is dropped');
+  assert.ok(far.report.priceNotes.some((m) => m.includes('only one target')));
+  const ext = buildReport(sellReading({ setup: { take_profit_2: 1.05 } }));
+  assert.equal(ext.decision, 'SELL');
+  assert.equal(ext.report.setup.takeProfit2, 1.05, 'an extended second target is kept');
+  assert.ok(ext.report.priceNotes.some((m) => m.includes('extended target')));
 });
 
 test('weak evidence turns a SELL into WAIT', () => {

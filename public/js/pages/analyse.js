@@ -79,18 +79,29 @@ function reportView(a, { onRerun, onDelete, onOutcome }) {
   const p = r.precision;
   const s = r.setup;
   const rr = r.riskReward || {};
+  // A WAIT with levels is a pending order idea: which side it leans to, read from the levels themselves.
+  const leaning = d === 'WAIT' && s && s.stopLoss !== null && s.takeProfit1 !== null ? (s.stopLoss > s.takeProfit1 ? 'SELL' : 'BUY') : null;
+  const setupScore = r.confidence.setupScore ?? r.confidence.score;
 
   const head = h('div', { class: 'r-head' },
     h('div', null,
       h('div', { class: 'r-inst' }, [r.instrument || 'Unknown instrument', tfLabel(r.timeframe)].filter(Boolean).join(' · ')),
-      h('div', { class: `r-decision ${d}` }, decisionIcon(d), d)),
-    h('div', { class: `r-conf ${d}` }, h('b', null, pct(r.confidence.score)), h('span', null, 'AI confidence')));
+      h('div', { class: `r-decision ${d}` }, decisionIcon(d), d),
+      leaning ? h('div', { class: `r-pending ${leaning}` }, `Pending ${leaning} setup`) : null),
+    leaning
+      ? h('div', { class: `r-conf ${leaning}` }, h('b', null, pct(setupScore)), h('span', null, `${leaning} setup strength`))
+      : h('div', { class: `r-conf ${d}` }, h('b', null, pct(r.confidence.score)), h('span', null, 'AI confidence')));
 
   const summary = r.summary ? h('p', { class: 'r-summary' }, r.summary) : null;
 
   const rrText = (x) => (x ? `1 : ${Number(x).toFixed(1)}` : '—');
   const levels = h('div', { class: 'r-levels-wrap' },
-    r.setupIsConditional ? h('p', { class: 'r-cond' }, 'Levels to watch. Not a trade yet.') : null,
+    leaning
+      ? h('div', { class: `r-pending-box ${leaning}` },
+          h('b', null, `${leaning} only when this happens:`),
+          h('span', null, r.waitTrigger && r.waitTrigger !== 'n/a' ? r.waitTrigger : `A closed candle confirms the ${leaning === 'SELL' ? 'drop' : 'rise'} at the entry zone.`),
+          h('em', null, 'Then use these levels. Until then, do not enter.'))
+      : r.setupIsConditional ? h('p', { class: 'r-cond' }, 'Levels to watch. Not a trade yet.') : null,
     !s ? h('p', { class: 'r-cond' }, r.priceAxisReadable ? 'No entry, stop loss or targets yet. There is no trade on this chart right now.' : 'Prices could not be read reliably from this screenshot, so none are given.') : null,
     !s ? null : h('div', { class: 'r-levels' },
       levelCell('Entry', s ? entryText(s, p) : null, null, '', true),
@@ -115,7 +126,7 @@ function reportView(a, { onRerun, onDelete, onOutcome }) {
     : null;
 
   const card = h('article', { class: `report ${d}` }, head, summary, levels, why, engines,
-    d === 'WAIT' && r.waitTrigger ? h('div', { class: 'r-trigger' }, h('b', null, 'What would change this: '), r.waitTrigger) : null);
+    d === 'WAIT' && !leaning && r.waitTrigger ? h('div', { class: 'r-trigger' }, h('b', null, 'What would change this: '), r.waitTrigger) : null);
 
   const m = r.market;
   const details = h('div', { class: 'r-details' },

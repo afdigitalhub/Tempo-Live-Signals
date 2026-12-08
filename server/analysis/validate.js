@@ -97,11 +97,12 @@ function scoreEvidence(ev, ctx) {
 function checkSetup(decision, s, chart) {
   // Returns { setup, problems[] }. Problems mean the numbers cannot be trusted for a trade.
   const problems = [];
+  const notes = [];
   let { entry_low: el, entry_high: eh, stop_loss: sl, take_profit_1: tp1, take_profit_2: tp2 } = s || {};
   [el, eh, sl, tp1, tp2] = [el, eh, sl, tp1, tp2].map((v) => (isNum(v) && v > 0 ? v : null));
 
   if (!chart.price_axis_readable) {
-    return { setup: null, problems: ['The price scale could not be read reliably, so no prices are given.'] };
+    return { setup: null, problems: ['The price scale could not be read reliably, so no prices are given.'], notes };
   }
   if (el === null) el = eh;
   if (eh === null) eh = el;
@@ -111,8 +112,19 @@ function checkSetup(decision, s, chart) {
   const hi = chart.visible_price_high;
   if (isNum(lo) && isNum(hi) && hi > lo) {
     const pad = (hi - lo) * 0.5;
-    const outside = [['Entry', el], ['Stop loss', sl], ['Take profit 1', tp1], ['Take profit 2', tp2]].filter(([, v]) => v !== null && (v < lo - pad || v > hi + pad));
+    const outside = [['Entry', el], ['Stop loss', sl], ['Take profit 1', tp1]].filter(([, v]) => v !== null && (v < lo - pad || v > hi + pad));
     if (outside.length) problems.push(`${outside.map((o) => o[0]).join(', ')} fall outside the prices visible on the chart.`);
+    // The second target is an extended target: it may sit beyond the visible chart.
+    // It never cancels a trade; a far-off value is dropped, a slightly-off one is kept with a note.
+    if (tp2 !== null && (tp2 < lo - pad || tp2 > hi + pad)) {
+      const far = (hi - lo) * 2;
+      if (tp2 < lo - far || tp2 > hi + far) {
+        tp2 = null;
+        notes.push('Take profit 2 could not be confirmed from this chart, so only one target is given.');
+      } else {
+        notes.push('Take profit 2 is beyond the part of the chart shown. Treat it as an extended target.');
+      }
+    }
   }
 
   if (decision === 'BUY' || decision === 'SELL') {
@@ -128,8 +140,8 @@ function checkSetup(decision, s, chart) {
   }
 
   const all = [el, eh, sl, tp1, tp2].filter((v) => v !== null);
-  if (!all.length) return { setup: null, problems };
-  return { setup: { entryLow: el, entryHigh: eh, stopLoss: sl, takeProfit1: tp1, takeProfit2: tp2 }, problems };
+  if (!all.length) return { setup: null, problems, notes };
+  return { setup: { entryLow: el, entryHigh: eh, stopLoss: sl, takeProfit1: tp1, takeProfit2: tp2 }, problems, notes };
 }
 
 function riskReward(setup) {
@@ -169,7 +181,7 @@ function buildReport(raw, hints = {}) {
   const aiDecision = decision;
   const downgrades = [];
 
-  const { setup, problems } = checkSetup(decision, raw.setup, chart);
+  const { setup, problems, notes } = checkSetup(decision, raw.setup, chart);
   const { rr1, rr2 } = riskReward(setup);
 
   const evidence = scoreEvidence(raw.evidence, {
@@ -233,7 +245,7 @@ function buildReport(raw, hints = {}) {
       setup,
       setupIsConditional: decision === 'WAIT' && Boolean(setup),
       riskReward: { tp1: rr1, tp2: rr2 },
-      priceNotes: decision === 'WAIT' ? problems : [],
+      priceNotes: [...(decision === 'WAIT' ? problems : []), ...notes],
       summary: cleanText(raw.summary),
       reasonsFor: cleanList(raw.reasons_for, 6),
       reasonsAgainst: cleanList(raw.reasons_against, 5).concat(evidence.conflicts.filter((c) => !cleanList(raw.reasons_against, 5).includes(c))).slice(0, 6),

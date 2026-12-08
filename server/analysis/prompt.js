@@ -109,7 +109,7 @@ const REPORT_TOOL = {
         additionalProperties: false,
         required: ['entry_low', 'entry_high', 'stop_loss', 'take_profit_1', 'take_profit_2'],
         properties: { entry_low: num, entry_high: num, stop_loss: num, take_profit_1: num, take_profit_2: num, entry_note: { type: 'string' } },
-        description: 'For BUY/SELL: prices read from the chart, or null if not reliably readable. For WAIT: the conditional setup that would become valid, or all null.',
+        description: 'For BUY/SELL: prices read from the chart, or null if not reliably readable. For WAIT: whenever one side has more evidence, ALWAYS give the exact conditional setup for that side (entry, stop loss, two targets read from the chart), so the trader knows precisely where to act once the wait_trigger happens. All null only if the chart has no direction at all.',
       },
       wait_trigger: { type: 'string', description: 'For WAIT: the exact condition that would turn this into a BUY or SELL.' },
       invalidation: { type: 'string', description: 'What would invalidate the idea.' },
