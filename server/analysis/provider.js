@@ -200,7 +200,14 @@ async function probe() {
     const started = Date.now();
     try {
       if (engine.provider === 'gemini') {
-        await geminiRequest(engine, [{ text: 'Connection test: no image is attached. Set readable to false, decision to WAIT, and keep every other field empty, false or null.' }], 45_000);
+        // A tiny "are you there?" request: proves the key and model work without a full analysis.
+        const res = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(engine.model)}:generateContent`,
+          { 'x-goog-api-key': engine.apiKey, 'content-type': 'application/json' },
+          { contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }], generationConfig: { maxOutputTokens: 20, thinkingConfig: { thinkingLevel: 'minimal' } } }, 30_000);
+        if (!res.ok) {
+          const text = await res.text().catch(() => '');
+          if (!(res.status === 400 && /thinking/i.test(text))) throw commonError(engine, res.status, text);
+        }
         results.push({ engine: engine.id, label: engine.label, model: engine.model, ok: true, ms: Date.now() - started });
       } else {
         results.push({ engine: engine.id, label: engine.label, model: engine.model, ok: true, note: 'checked on first analysis' });

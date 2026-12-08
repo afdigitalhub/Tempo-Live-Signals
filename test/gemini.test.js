@@ -119,11 +119,12 @@ test('errors become clear messages', async () => {
 });
 
 test('the start-up check sends no image and reports each engine', async () => {
-  mockFetch(() => geminiAnswer({ ...sellReading(), readable: false }));
+  mockFetch(() => geminiAnswer({ text: 'OK' }));
   const r = await provider.probe();
   assert.equal(r.engines[0].engine, 'gemini');
   assert.equal(r.engines[0].ok, true);
   assert.equal(calls[0].body.contents[0].parts.some((p) => p.inlineData), false);
+  assert.equal(calls[0].body.generationConfig.maxOutputTokens, 20);
 });
 
 // ---------- Combining engines ----------
