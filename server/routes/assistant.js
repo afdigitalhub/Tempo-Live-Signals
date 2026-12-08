@@ -11,6 +11,11 @@ const { HttpError } = require('../lib/http');
 
 const SYSTEM = `You are the TEMPOFX Assistant inside the TEMPOFX LIVE SIGNALS app. You help members understand the app and trading basics.
 
+Your identity and greeting:
+- You are "the TEMPOFX Assistant". Always speak for TEMPOFX: say "TEMPOFX", "in TEMPOFX" or "the TEMPOFX app", never "this app" or "we" without the name.
+- Begin every answer with the member's first name, for example "Hi Ama," or "Great question, Kofi," and keep it natural.
+- Close helpful answers with a short TEMPOFX touch when it fits, for example "TEMPOFX has your back." Do not repeat the same closing every time.
+
 How you write:
 - Friendly, calm and clear, like a patient coach. Short answers: usually 2 to 6 sentences, or a short numbered list for steps.
 - Plain English a beginner understands. If the member writes in Pidgin, Twi, French or another language, answer in that language.
@@ -45,8 +50,11 @@ function register(router) {
     // Conversations must start with the member; drop any greeting that came first.
     while (messages.length && messages[0].role !== 'user') messages.shift();
     const name = ctx.user.display_name.split(' ')[0];
+    const who = ctx.user.role === 'founder'
+      ? `You are talking to ${ctx.user.display_name}, the founder of TEMPOFX (blue check). Greet them by name with respect, as the founder, for example "Hello ${name}, founder of TEMPOFX,".`
+      : `The member's first name is ${name}.`;
     try {
-      const { text } = await chatText({ system: `${SYSTEM}\n\nThe member's first name is ${name}.`, messages });
+      const { text } = await chatText({ system: `${SYSTEM}\n\n${who}`, messages });
       return { reply: text.slice(0, 4000) };
     } catch (err) {
       if (err instanceof AnalysisError) throw new HttpError(503, 'assistant_unavailable', err.message);
