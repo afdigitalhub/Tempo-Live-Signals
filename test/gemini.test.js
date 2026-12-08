@@ -123,8 +123,26 @@ test('the start-up check sends no image and reports each engine', async () => {
   const r = await provider.probe();
   assert.equal(r.engines[0].engine, 'gemini');
   assert.equal(r.engines[0].ok, true);
-  assert.equal(calls[0].body.contents[0].parts.some((p) => p.inlineData), false);
-  assert.equal(calls[0].body.generationConfig.maxOutputTokens, 20);
+  const gem = calls.filter((c) => isGemini(c.url));
+  assert.ok(gem.length >= 2, 'several Google models are checked');
+  assert.ok(gem.every((c) => !c.body.contents[0].parts.some((p) => p.inlineData) && c.body.generationConfig.maxOutputTokens === 20));
+});
+
+test('the brain uses the fastest working Google model and skips a stuck one', async () => {
+  // gemini-3.5-flash is "stuck" (busy), gemini-3.8-flash answers.
+  mockFetch((url) => {
+    if (!isGemini(url)) return openaiAnswer(sellReading());
+    if (url.includes('gemini-3.5-flash')) return { status: 503, text: 'overloaded' };
+    return url.includes('gemini-3.8-flash') ? geminiAnswer(sellReading()) : { status: 404, text: 'not found' };
+  });
+  const results = await provider.analyseAll(args);
+  const g = results.find((r) => r.engine === 'gemini');
+  assert.equal(g.raw.decision, 'SELL');
+  assert.equal(g.model, 'gemini-3.8-flash');
+  // Next analysis goes straight to the healthy model.
+  calls.length = 0;
+  await provider.analyseAll(args);
+  assert.match(calls.find((c) => isGemini(c.url)).url, /gemini-3\.8-flash/);
 });
 
 // ---------- Combining engines ----------

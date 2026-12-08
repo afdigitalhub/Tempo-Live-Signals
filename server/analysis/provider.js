@@ -62,6 +62,37 @@ const GEMINI_FORMATS = [
 ];
 const geminiState = { format: 0, thinking: true };
 
+// Google models tried in order of preference. The brain checks them regularly and uses the fastest
+// one that is answering, so a slow or busy model never blocks analyses.
+const GEMINI_CANDIDATES = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite'];
+const modelHealth = new Map(); // model -> { ok, ms, at }
+
+function geminiModelsFor(engine) {
+  const list = [...new Set([engine.model, ...GEMINI_CANDIDATES])];
+  const healthy = list.filter((m) => modelHealth.get(m)?.ok);
+  const unknown = list.filter((m) => !modelHealth.has(m));
+  // Healthy models first (fastest first), then untested ones; models known to be failing go last.
+  healthy.sort((a, b) => modelHealth.get(a).ms - modelHealth.get(b).ms);
+  const failing = list.filter((m) => modelHealth.has(m) && !modelHealth.get(m).ok);
+  return [...healthy, ...unknown, ...failing];
+}
+
+async function pingGemini(engine, model, timeoutMs = 15_000) {
+  const started = Date.now();
+  try {
+    const res = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      { 'x-goog-api-key': engine.apiKey, 'content-type': 'application/json' },
+      { contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }], generationConfig: { maxOutputTokens: 20 } }, timeoutMs);
+    const text = res.ok ? '' : await res.text().catch(() => '');
+    const ok = res.ok;
+    modelHealth.set(model, { ok, ms: Date.now() - started, at: Date.now(), status: res.status, reason: ok ? null : String(text).slice(0, 120) });
+    return { model, ok, ms: Date.now() - started, status: res.status, text };
+  } catch (err) {
+    modelHealth.set(model, { ok: false, ms: Date.now() - started, at: Date.now(), reason: 'timeout' });
+    return { model, ok: false, ms: Date.now() - started, reason: 'timeout' };
+  }
+}
+
 function isFormatRejection(status, text) {
   return status === 400 && /unknown name|invalid json payload|cannot find field|invalid value at 'generation_config|responseFormat|responseJsonSchema|response_format|response_json_schema/i.test(text) && !/thinking/i.test(text);
 }
@@ -79,8 +110,8 @@ function parseGeminiJson(data) {
   return parseJsonObject(parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join(''));
 }
 
-async function geminiRequest(engine, parts, timeoutMs) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(engine.model)}:generateContent`;
+async function geminiRequest(engine, parts, timeoutMs, model = engine.model) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   for (let i = geminiState.format; i < GEMINI_FORMATS.length; i++) {
     const gc = { temperature: 0, maxOutputTokens: 8192 };
     // Faster answers: ask Gemini to think briefly. Dropped automatically if the model does not support it.
@@ -152,7 +183,23 @@ async function anthropicAnalyse(engine, { image, mime, hints }, timeoutMs) {
 
 async function runEngine(engine, args, timeoutMs) {
   if (engine.provider === 'gemini') {
-    return geminiRequest(engine, [{ inlineData: { mimeType: args.mime, data: args.image.toString('base64') } }, { text: userPrompt(args.hints) }], timeoutMs);
+    const parts = [{ inlineData: { mimeType: args.mime, data: args.image.toString('base64') } }, { text: userPrompt(args.hints) }];
+    const models = geminiModelsFor(engine).slice(0, 2);
+    let lastErr;
+    for (const model of models) {
+      try {
+        const raw = await geminiRequest(engine, parts, timeoutMs, model);
+        args.usedModel = model;
+        return raw;
+      } catch (err) {
+        lastErr = err;
+        // Switch to the next model only when this one is stuck, busy or unavailable.
+        const switchable = err instanceof AnalysisError && (err.retryable || /model name/.test(err.message));
+        modelHealth.set(model, { ok: false, ms: timeoutMs, at: Date.now(), reason: err.message });
+        if (!switchable) throw err;
+      }
+    }
+    throw lastErr;
   }
   if (engine.provider === 'openai') return openaiAnalyse(engine, args, timeoutMs);
   if (engine.provider === 'anthropic') return anthropicAnalyse(engine, args, timeoutMs);
@@ -171,22 +218,23 @@ function testFixtureResults() {
 
 // Runs every connected engine in parallel. Each result is { engine, label, model, raw, ms } or { engine, label, error }.
 // A failed engine is retried once when the failure is temporary.
-async function analyseAll(args, { timeoutMs = 45_000 } = {}) {
+async function analyseAll(args, { timeoutMs = 35_000 } = {}) {
   if (config.ai.provider === 'test-fixture') return testFixtureResults();
   const engines = config.ai.engines;
   if (!engines.length) throw new AnalysisError('The analysis engine is not connected yet.');
   return Promise.all(engines.map(async (engine) => {
     const started = Date.now();
     try {
+      const engineArgs = { ...args };
       let raw;
       try {
-        raw = await runEngine(engine, args, timeoutMs);
+        raw = await runEngine(engine, engineArgs, timeoutMs);
       } catch (err) {
-        if (!(err instanceof AnalysisError) || !err.retryable) throw err;
+        if (engine.provider === 'gemini' || !(err instanceof AnalysisError) || !err.retryable) throw err;
         await new Promise((r) => setTimeout(r, 1500));
-        raw = await runEngine(engine, args, timeoutMs);
+        raw = await runEngine(engine, engineArgs, timeoutMs);
       }
-      return { engine: engine.id, label: engine.label, model: engine.model, raw, ms: Date.now() - started };
+      return { engine: engine.id, label: engine.label, model: engineArgs.usedModel || engine.model, raw, ms: Date.now() - started };
     } catch (err) {
       return { engine: engine.id, label: engine.label, error: err instanceof AnalysisError ? err : new AnalysisError('The analysis could not be completed. Please try again.') };
     }
@@ -200,15 +248,14 @@ async function probe() {
     const started = Date.now();
     try {
       if (engine.provider === 'gemini') {
-        // A tiny "are you there?" request: proves the key and model work without a full analysis.
-        const res = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(engine.model)}:generateContent`,
-          { 'x-goog-api-key': engine.apiKey, 'content-type': 'application/json' },
-          { contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }], generationConfig: { maxOutputTokens: 20, thinkingConfig: { thinkingLevel: 'minimal' } } }, 30_000);
-        if (!res.ok) {
-          const text = await res.text().catch(() => '');
-          if (!(res.status === 400 && /thinking/i.test(text))) throw commonError(engine, res.status, text);
+        // Tiny "are you there?" requests to every candidate model at once; the fastest working one is used.
+        const pings = await Promise.all([...new Set([engine.model, ...GEMINI_CANDIDATES])].map((m) => pingGemini(engine, m)));
+        const working = pings.filter((p) => p.ok).sort((a, b) => a.ms - b.ms);
+        if (!working.length) {
+          const keyProblem = pings.find((p) => p.status === 400 || p.status === 401 || p.status === 403);
+          throw keyProblem ? commonError(engine, keyProblem.status, keyProblem.text) : new AnalysisError('Google did not answer the connection check. It may be busy; analyses will retry automatically.');
         }
-        results.push({ engine: engine.id, label: engine.label, model: engine.model, ok: true, ms: Date.now() - started });
+        results.push({ engine: engine.id, label: engine.label, model: working[0].model, ok: true, ms: working[0].ms, models: pings.map((p) => ({ model: p.model, ok: p.ok, ms: p.ms })) });
       } else {
         results.push({ engine: engine.id, label: engine.label, model: engine.model, ok: true, note: 'checked on first analysis' });
       }
@@ -219,10 +266,22 @@ async function probe() {
   return { ok: results.length > 0 && results.every((r) => r.ok), engines: results, provider: config.ai.provider, model: config.ai.model, reason: (results.find((r) => !r.ok) || {}).reason };
 }
 
+// Re-check the models every 30 minutes so the brain keeps using the fastest one.
+let healthTimer = null;
+function startHealthChecks(onResult) {
+  if (healthTimer || !config.ai.engines.length || config.isTest) return;
+  const run = () => probe().then(onResult).catch(() => {});
+  healthTimer = setInterval(run, 30 * 60 * 1000);
+  healthTimer.unref();
+  return run();
+}
+
 module.exports = {
   analyseAll,
+  startHealthChecks,
+  modelHealth,
   AnalysisError,
   probe,
   parseGeminiJson,
-  _resetGeminiFormat: () => { geminiState.format = 0; geminiState.thinking = true; },
+  _resetGeminiFormat: () => { geminiState.format = 0; geminiState.thinking = true; modelHealth.clear(); },
 };
