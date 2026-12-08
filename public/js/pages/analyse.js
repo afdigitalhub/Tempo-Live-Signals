@@ -27,12 +27,20 @@ async function prepareImage(file) {
 
 const pct = (n) => `${n}%`;
 
+// Shows timeframes the way traders read them on the card: H4 -> 4H, M15 -> 15M, D1 -> 1D.
+function tfLabel(tf) {
+  const m = /^([MHDW])(\d+)$/.exec(tf || '');
+  return m ? `${m[2]}${m[1]}` : tf || '';
+}
+
 function decisionIcon(d) {
   return icon(d === 'BUY' ? 'up' : d === 'SELL' ? 'down' : 'pause', 'decision-icon');
 }
 
-function levelCell(label, value, precision, cls = '') {
-  return h('div', { class: 'lvl' }, h('span', null, label), h('b', { class: cls }, value === null || value === undefined ? 'Not readable' : fmtPrice(value, precision)));
+function levelCell(label, value, precision, cls = '', isText = false) {
+  const empty = value === null || value === undefined || value === '';
+  return h('div', { class: 'lvl' }, h('span', null, label),
+    h('b', { class: empty ? 'empty' : cls }, empty ? '—' : isText ? value : fmtPrice(value, precision)));
 }
 
 function entryText(s, p) {
@@ -57,7 +65,7 @@ function confidenceDetails(c) {
         icon(k.result === 'met' ? 'check' : k.result === 'not_met' ? 'x' : 'info'),
         h('span', null, k.label), h('em', null, k.result === 'not_visible' ? 'Not counted' : k.result === 'met' ? `+${k.weight}` : '0')))),
     c.penalties.length ? h('ul', { class: 'checks' }, c.penalties.map((p) => h('li', { class: 'not_met' }, icon('x'), h('span', null, p.reason), h('em', null, String(p.points))))) : null,
-    h('p', { class: 'faint' }, `BUY or SELL needs at least ${c.tradeThreshold}. ${c.calibration}`));
+    h('p', { class: 'faint' }, `Setup checklist score: ${c.setupScore ?? c.score} out of 100. BUY or SELL needs at least ${c.tradeThreshold}. ${c.calibration}`));
   return details;
 }
 
@@ -70,31 +78,24 @@ function reportView(a, { onRerun, onDelete, onOutcome }) {
 
   const head = h('div', { class: 'r-head' },
     h('div', null,
-      h('div', { class: 'r-inst' }, r.instrument || 'Instrument not detected', h('span', { class: 'tf' }, r.timeframe || 'Timeframe not detected')),
+      h('div', { class: 'r-inst' }, [r.instrument || 'Unknown instrument', tfLabel(r.timeframe)].filter(Boolean).join(' · ')),
       h('div', { class: `r-decision ${d}` }, decisionIcon(d), d)),
-    d === 'WAIT'
-      ? h('div', { class: 'r-conf WAIT wait-score' }, h('b', null, `${r.confidence.score}`, h('small', null, '/100')), h('span', null, 'Setup strength'), h('em', null, `${r.confidence.tradeThreshold}+ needed to trade`))
-      : h('div', { class: `r-conf ${d}` }, h('b', null, pct(r.confidence.score)), h('span', null, 'Analytical confidence')));
+    h('div', { class: `r-conf ${d}` }, h('b', null, pct(r.confidence.score)), h('span', null, 'AI confidence')));
 
   const summary = r.summary ? h('p', { class: 'r-summary' }, r.summary) : null;
 
-  let levels;
-  if (s) {
-    levels = h('div', { class: 'r-levels-wrap' },
-      r.setupIsConditional ? h('p', { class: 'r-cond' }, 'Levels to watch. This is not a trade yet.') : null,
-      h('div', { class: 'r-levels' },
-        h('div', { class: 'lvl wide' }, h('span', null, 'Entry'), h('b', null, entryText(s, p) || 'Not readable')),
-        levelCell('Stop loss', s.stopLoss, p, 'neg'),
-        levelCell('Take profit 1', s.takeProfit1, p, 'pos'),
-        levelCell('Take profit 2', s.takeProfit2, p, 'pos'),
-        h('div', { class: 'lvl' }, h('span', null, 'Risk to reward'),
-          h('b', null, rr.tp1 ? `1 : ${rr.tp1}` : 'n/a'), rr.tp2 ? h('small', { class: 'rr2' }, `1 : ${rr.tp2} to TP2`) : null)));
-  } else {
-    levels = h('div', { class: 'r-noprices' }, icon('info'),
-      h('p', null, r.priceAxisReadable ? 'No trade levels for this chart yet.' : 'The price scale could not be read reliably, so no prices are given. Upload a screenshot with the right-hand price axis visible.'));
-  }
+  const rrText = (x) => (x ? `1 : ${Number(x).toFixed(1)}` : '—');
+  const levels = h('div', { class: 'r-levels-wrap' },
+    r.setupIsConditional ? h('p', { class: 'r-cond' }, 'Levels to watch. Not a trade yet.') : null,
+    !s ? h('p', { class: 'r-cond' }, r.priceAxisReadable ? 'No entry, stop loss or targets yet. There is no trade on this chart right now.' : 'Prices could not be read reliably from this screenshot, so none are given.') : null,
+    !s ? null : h('div', { class: 'r-levels' },
+      levelCell('Entry', s ? entryText(s, p) : null, null, '', true),
+      levelCell('Stop Loss', s ? s.stopLoss : null, p, 'neg'),
+      levelCell('Take Profit 1', s ? s.takeProfit1 : null, p, 'pos'),
+      levelCell('Take Profit 2', s ? s.takeProfit2 : null, p, 'pos'),
+      h('div', { class: 'lvl' }, h('span', null, 'Risk / Reward'), h('b', null, rrText(rr.tp1)))));
 
-  const whyTitle = d === 'WAIT' ? 'Why wait?' : `Why ${d.toLowerCase()}?`;
+  const whyTitle = `WHY ${d}?`;
   const why = r.reasonsFor.length ? h('div', { class: `r-why ${d}` }, h('h3', null, whyTitle), bullets(r.reasonsFor)) : null;
 
   const downgrade = r.downgradedToWait
@@ -272,7 +273,7 @@ function historyList(items) {
       h('span', { class: 'grow' },
         h('span', { class: 'title' }, [a.instrument || 'Unknown instrument', a.timeframe].filter(Boolean).join(' ')),
         h('span', { class: 'meta' }, timeAgo(a.createdAt))),
-      a.confidence !== null && a.decision ? h('span', { class: 'conf-mini' }, a.decision === 'WAIT' ? `${a.confidence}/100` : `${a.confidence}%`) : null)));
+      a.confidence !== null && a.decision ? h('span', { class: 'conf-mini' }, `${a.confidence}%`) : null)));
 }
 
 async function showUpload(root, ctx) {

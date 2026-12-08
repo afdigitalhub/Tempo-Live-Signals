@@ -188,6 +188,12 @@ function buildReport(raw, hints = {}) {
     if (downgrades.length) decision = 'WAIT';
   }
 
+  // The percentage shown on the card.
+  // BUY/SELL: how much of the evidence checklist the chart meets for that direction.
+  // WAIT: how clearly the chart falls short of a tradeable setup (a setup close to the threshold gives a lower WAIT confidence).
+  const setupScore = evidence.score;
+  const shown = decision === 'WAIT' ? Math.round(clamp(100 - setupScore, 5, 95)) : setupScore;
+
   const precision = Math.min(5, Math.max(0, ...[chart.last_price, chart.visible_price_low, chart.visible_price_high, ...Object.values(raw.setup || {})].filter(isNum).map(decimalsOf)));
 
   return {
@@ -195,7 +201,7 @@ function buildReport(raw, hints = {}) {
     instrument,
     timeframe,
     decision,
-    confidence: evidence.score,
+    confidence: shown,
     report: {
       decision,
       aiDecision,
@@ -211,11 +217,14 @@ function buildReport(raw, hints = {}) {
         platform: cleanText(chart.platform) || null,
       },
       confidence: {
-        score: evidence.score,
+        score: shown,
+        setupScore,
         tradeThreshold: TRADE_THRESHOLD,
         checks: evidence.checks,
         penalties: evidence.penalties,
-        meaning: 'How much of the TEMPOFX evidence checklist this chart meets for the chosen direction. It is not a probability of winning.',
+        meaning: decision === 'WAIT'
+          ? `How clearly this chart falls short of a tradeable setup. The best setup on it scored ${setupScore} of the ${TRADE_THRESHOLD} needed for a BUY or SELL. It is not a probability of winning.`
+          : 'How much of the TEMPOFX evidence checklist this chart meets for this direction. It is not a probability of winning.',
         calibration: 'Not yet calibrated against recorded trade outcomes. Calibration will be published once enough analysed setups have known results.',
       },
       priceAxisReadable: Boolean(chart.price_axis_readable),

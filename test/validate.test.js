@@ -51,8 +51,9 @@ test('prices outside the visible chart are rejected', () => {
 
 test('weak evidence turns a SELL into WAIT', () => {
   const out = buildReport(sellReading({ evidence: { confirmation_candle: false, momentum_supports: false, room_to_target: false, conflicts: ['Strong support just below', 'Higher-timeframe uptrend visible'] } }));
-  assert.ok(out.confidence < TRADE_THRESHOLD);
+  assert.ok(out.report.confidence.setupScore < TRADE_THRESHOLD);
   assert.equal(out.decision, 'WAIT');
+  assert.equal(out.confidence, Math.round(Math.min(95, Math.max(5, 100 - out.report.confidence.setupScore))));
   assert.equal(out.report.setupIsConditional, true);
 });
 
