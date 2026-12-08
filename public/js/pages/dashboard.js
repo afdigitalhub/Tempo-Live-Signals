@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { mountBroker } from './broker-panel.js';
+import { mountAccount } from './account-panel.js';
 import { h, clear, icon, fmtMoney, timeAgo, loading, errorBlock, founderBadge } from '../ui.js';
 
 function equityChart(points) {
@@ -111,6 +111,6 @@ export async function render(root, ctx) {
         h('p', { class: 'lede' }, 'Your account, performance, analyses and results in one place. Every figure comes from your own records.'))),
     d.announcement ? h('div', { class: 'announcement' }, icon('info'), h('span', null, d.announcement)) : null,
     h('div', { class: 'dash' }, brokerSlot, mainSlot));
-  // Live Exness account (founder, or everyone when the founder allows it). Refreshes itself every few seconds.
-  return mountBroker(brokerSlot, { onChange: refreshMain });
+  // Exness account: free screenshot sync (or live data if a live connection exists).
+  return mountAccount(brokerSlot, { onChange: refreshMain });
 }

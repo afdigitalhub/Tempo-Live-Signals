@@ -56,8 +56,8 @@ function commonError(engine, status, text) {
 // ---------- Google Gemini ----------
 // Google accepts the JSON format setting under different names over time; the working one is remembered.
 const GEMINI_FORMATS = [
-  (gc) => ({ ...gc, responseMimeType: 'application/json', responseJsonSchema: SCHEMA }),
-  (gc) => ({ ...gc, responseFormat: { text: { mimeType: 'application/json', schema: SCHEMA } } }),
+  (gc, schema) => ({ ...gc, responseMimeType: 'application/json', responseJsonSchema: schema }),
+  (gc, schema) => ({ ...gc, responseFormat: { text: { mimeType: 'application/json', schema } } }),
   (gc) => ({ ...gc, responseMimeType: 'application/json' }), // schema given in the prompt instead
 ];
 const geminiState = { format: 0, thinking: true };
@@ -113,17 +113,19 @@ function parseGeminiJson(data) {
   return parseJsonObject(parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join(''));
 }
 
-async function geminiRequest(engine, parts, timeoutMs, model = engine.model) {
+async function geminiRequest(engine, parts, timeoutMs, model = engine.model, task = null) {
+  const system = task ? task.system : SYSTEM_PROMPT;
+  const schema = task ? task.schema : SCHEMA;
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   for (let i = geminiState.format; i < GEMINI_FORMATS.length; i++) {
     const gc = { temperature: 0, maxOutputTokens: 8192 };
     // Faster answers: ask Gemini to think briefly. Dropped automatically if the model does not support it.
     if (geminiState.thinking) gc.thinkingConfig = { thinkingLevel: 'low' };
-    const fmtParts = i === 2 ? [...parts, { text: `Return ONLY a JSON object that follows this JSON Schema exactly:\n${JSON.stringify(SCHEMA)}` }] : parts;
+    const fmtParts = i === 2 ? [...parts, { text: `Return ONLY a JSON object that follows this JSON Schema exactly:\n${JSON.stringify(schema)}` }] : parts;
     const res = await post(url, { 'x-goog-api-key': engine.apiKey, 'content-type': 'application/json' }, {
-      systemInstruction: { parts: [{ text: `${SYSTEM_PROMPT}\n\n${JSON_INSTRUCTION}` }] },
+      systemInstruction: { parts: [{ text: `${system}\n\n${JSON_INSTRUCTION}` }] },
       contents: [{ role: 'user', parts: fmtParts }],
-      generationConfig: GEMINI_FORMATS[i](gc),
+      generationConfig: GEMINI_FORMATS[i](gc, schema),
     }, timeoutMs);
     if (res.ok) {
       geminiState.format = i;
@@ -244,6 +246,66 @@ async function analyseAll(args, { timeoutMs = 35_000 } = {}) {
   }));
 }
 
+// Reads an image for another task (for example an MT5 account screenshot) and returns one JSON object.
+// Engines are tried one after another; the first good answer is used.
+async function extractStructured({ image, mime, system, schema, text }, { timeoutMs = 35_000 } = {}) {
+  if (config.ai.provider === 'test-fixture') {
+    if (!config.isTest || !process.env.AI_TEST_FIXTURE_FILE) throw new AnalysisError('Analysis engine is misconfigured.');
+    const data = JSON.parse(require('fs').readFileSync(process.env.AI_TEST_FIXTURE_FILE, 'utf8'));
+    if (data.__error) throw new AnalysisError(data.__error, { retryable: Boolean(data.__retryable) });
+    return { raw: data.__account || data, model: 'test-fixture' };
+  }
+  const engines = config.ai.engines;
+  if (!engines.length) throw new AnalysisError('The analysis engine is not connected yet.');
+  const task = { system, schema };
+  let lastErr;
+  for (const engine of engines) {
+    try {
+      if (engine.provider === 'gemini') {
+        const parts = [{ inlineData: { mimeType: mime, data: image.toString('base64') } }, { text }];
+        for (const model of geminiModelsFor(engine).slice(0, 2)) {
+          try {
+            return { raw: await geminiRequest(engine, parts, timeoutMs, model, task), model };
+          } catch (err) {
+            lastErr = err;
+            if (!(err instanceof AnalysisError) || !(err.retryable || /model name/.test(err.message))) throw err;
+            modelHealth.set(model, { ok: false, ms: timeoutMs, at: Date.now(), reason: err.message });
+          }
+        }
+        continue;
+      }
+      if (engine.provider === 'openai') {
+        const res = await post('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${engine.apiKey}`, 'content-type': 'application/json' }, {
+          model: engine.model,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: `${system}\n\n${JSON_INSTRUCTION} It must follow this JSON Schema exactly:\n${JSON.stringify(schema)}` },
+            { role: 'user', content: [{ type: 'text', text }, { type: 'image_url', image_url: { url: `data:${mime};base64,${image.toString('base64')}`, detail: 'high' } }] },
+          ],
+        }, timeoutMs);
+        if (!res.ok) throw commonError(engine, res.status, await res.text().catch(() => ''));
+        const data = await res.json();
+        return { raw: parseJsonObject(data.choices[0].message.content), model: engine.model };
+      }
+      if (engine.provider === 'anthropic') {
+        const tool = { name: 'report', description: 'Return the reading.', input_schema: schema };
+        const res = await post('https://api.anthropic.com/v1/messages', { 'x-api-key': engine.apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, {
+          model: engine.model, max_tokens: 3000, system, tools: [tool], tool_choice: { type: 'tool', name: 'report' },
+          messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: mime, data: image.toString('base64') } }, { type: 'text', text }] }],
+        }, timeoutMs);
+        if (!res.ok) throw commonError(engine, res.status, await res.text().catch(() => ''));
+        const data = await res.json();
+        const block = (data.content || []).find((c) => c.type === 'tool_use');
+        if (!block) throw new AnalysisError('The analysis service returned an incomplete answer. Please try again.', { retryable: true });
+        return { raw: block.input, model: engine.model };
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof AnalysisError ? lastErr : new AnalysisError('The screenshot could not be read. Please try again.');
+}
+
 // A tiny text-only request made at start-up for each engine, so the founder console shows whether every key works.
 async function probe() {
   const results = [];
@@ -283,6 +345,7 @@ function startHealthChecks(onResult) {
 
 module.exports = {
   analyseAll,
+  extractStructured,
   startHealthChecks,
   modelHealth,
   AnalysisError,

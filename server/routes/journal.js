@@ -129,7 +129,7 @@ function filters(q, userId) {
   if (q.get('result') === 'win') where.push('pnl > 0');
   if (q.get('result') === 'loss') where.push('pnl < 0');
   if (q.get('strategy')) add('strategy = ?', q.get('strategy'));
-  if (q.get('source') && ['manual', 'broker'].includes(q.get('source'))) add('source = ?', q.get('source'));
+  if (q.get('source') && ['manual', 'broker', 'screenshot'].includes(q.get('source'))) add('source = ?', q.get('source'));
   if (q.get('from') && !Number.isNaN(Date.parse(q.get('from')))) add('opened_at >= ?', new Date(q.get('from')).toISOString());
   if (q.get('to') && !Number.isNaN(Date.parse(q.get('to')))) add('opened_at < ?', new Date(q.get('to')).toISOString());
   return { where: where.join(' AND '), vals };

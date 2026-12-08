@@ -211,7 +211,7 @@ export async function render(root, ctx) {
       clear(listEl, h('div', { class: 'rows' }, r.trades.map((t) => h('button', { class: 'row trade-row', type: 'button', onclick: () => openForm(t, { ...state.opts, strategies: state.strategies }, refresh) },
         h('span', { class: `decision ${t.side}` }, t.side),
         h('span', { class: 'grow' },
-          h('span', { class: 'title' }, t.instrument, t.timeframe ? ` ${t.timeframe}` : '', t.source === 'broker' ? h('span', { class: 'src-badge' }, 'Exness') : null),
+          h('span', { class: 'title' }, t.instrument, t.timeframe ? ` ${t.timeframe}` : '', t.source === 'broker' ? h('span', { class: 'src-badge' }, 'Exness') : t.source === 'screenshot' ? h('span', { class: 'src-badge' }, 'MT5 screenshot') : null),
           h('span', { class: 'meta' }, `${dateTime(t.closedAt || t.openedAt)}${t.strategy ? ` · ${t.strategy}` : ''}${t.status === 'open' ? ' · Open' : ''}`)),
         t.pnl !== null ? h('b', { class: t.pnl > 0 ? 'pos' : t.pnl < 0 ? 'neg' : '' }, fmtMoney(t.pnl, '')) : h('span', { class: 'faint' }, 'Open')))),
         r.total > r.trades.length ? h('p', { class: 'faint', style: 'margin-top:10px;font-size:13px' }, `Showing the latest ${r.trades.length} of ${r.total} trades. Use the filters to narrow down.`) : null);
@@ -277,7 +277,7 @@ export async function render(root, ctx) {
       sel('instrument', instruments.map((i) => [i, i]), 'All instruments'),
       sel('result', [['win', 'Winning trades'], ['loss', 'Losing trades']], 'Wins and losses'),
       sel('status', [['closed', 'Closed'], ['open', 'Open']], 'Open and closed'),
-      sel('source', [['broker', 'From Exness'], ['manual', 'Added by me']], 'All sources'),
+      sel('source', [['screenshot', 'From MT5 screenshots'], ['broker', 'From Exness (live)'], ['manual', 'Added by me']], 'All sources'),
       strategies.length ? sel('strategy', strategies.map((s) => [s, s]), 'All strategies') : null,
       date('from', 'From date'), date('to', 'To date'));
   }
