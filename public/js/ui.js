@@ -1,0 +1,164 @@
+// Small DOM helpers. User data is always inserted as text, never as HTML.
+
+export function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  if (props) {
+    for (const [k, v] of Object.entries(props)) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'style') el.style.cssText = v; // set through CSSOM so the strict security policy allows it
+      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+      else if (k === 'dataset') Object.assign(el.dataset, v);
+      else if (v === true) el.setAttribute(k, '');
+      else el.setAttribute(k, String(v));
+    }
+  }
+  append(el, children);
+  return el;
+}
+
+function append(el, children) {
+  for (const c of children.flat(Infinity)) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+}
+
+export function clear(el, ...children) {
+  el.replaceChildren();
+  append(el, children);
+  return el;
+}
+
+// Static, trusted icon markup only.
+const ICONS = {
+  analyse: '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M7 14l3-3 2 2 5-5"/>',
+  chart: '<path d="M7 4v3M7 17v3M17 4v5M17 19v1"/><rect x="5" y="7" width="4" height="10" rx="1"/><rect x="15" y="9" width="4" height="10" rx="1"/>',
+  dashboard: '<rect x="4" y="4" width="7" height="8" rx="1.5"/><rect x="13" y="4" width="7" height="5" rx="1.5"/><rect x="13" y="11" width="7" height="9" rx="1.5"/><rect x="4" y="14" width="7" height="6" rx="1.5"/>',
+  journal: '<path d="M6 4h11a1 1 0 0 1 1 1v15H7a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1z"/><path d="M5 18a2 2 0 0 1 2-2h11M9 8h6M9 11h4"/>',
+  account: '<circle cx="12" cy="9" r="3.5"/><path d="M5.5 19a6.5 6.5 0 0 1 13 0"/>',
+  shield: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+  upload: '<path d="M12 15V5M8 9l4-4 4 4"/><path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/>',
+  up: '<path d="M4 17l6-6 4 4 6-7"/><path d="M15 8h5v5"/>',
+  down: '<path d="M4 7l6 6 4-4 6 7"/><path d="M15 16h5v-5"/>',
+  pause: '<rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  logout: '<path d="M14 5h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h10"/>',
+  more: '<circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>',
+  image: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20 16l-5-5-8 8"/>',
+  trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
+  edit: '<path d="M5 19h4L19 9l-4-4L5 15z"/>',
+  back: '<path d="M15 6l-6 6 6 6"/>',
+};
+
+export function icon(name, cls = '') {
+  const span = document.createElement('span');
+  span.innerHTML = `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+  return span.firstElementChild;
+}
+
+export function verifiedBadge() {
+  const span = document.createElement('span');
+  span.innerHTML =
+    '<svg class="verified" viewBox="0 0 24 24" role="img" aria-label="Verified founder"><path fill="#3B7BFF" d="M12 1.8l2.6 1.9 3.2-.1 1 3 2.6 1.9-1 3 1 3-2.6 1.9-1 3-3.2-.1L12 22.2l-2.6-1.9-3.2.1-1-3L2.6 15.5l1-3-1-3 2.6-1.9 1-3 3.2.1z"/><path d="M8 12.3l2.7 2.7L16.2 9.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  return span.firstElementChild;
+}
+
+export function founderBadge() {
+  return h('span', { class: 'badge-founder', title: 'Verified founder of TEMPOFX LIVE SIGNALS' }, verifiedBadge(), 'Founder');
+}
+
+export function nameWithBadge(user) {
+  return [user.displayName, user.isFounder && user.isVerified ? verifiedBadge() : null];
+}
+
+export function avatar(user, size = '') {
+  const cls = `avatar ${size} ${user.isFounder ? 'founder' : ''}`.trim();
+  if (user.avatarUrl) return h('span', { class: cls }, h('img', { src: user.avatarUrl, alt: '' }));
+  const initials = (user.displayName || '?').split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
+  return h('span', { class: cls, 'aria-hidden': 'true' }, initials);
+}
+
+let toastHost;
+export function toast(message, kind = '') {
+  if (!toastHost) {
+    toastHost = h('div', { class: 'toast-host', role: 'status' });
+    document.body.append(toastHost);
+  }
+  const t = h('div', { class: `toast ${kind}` }, message);
+  toastHost.append(t);
+  setTimeout(() => t.remove(), 4200);
+}
+
+export function fmtPrice(v, precision) {
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return '';
+  const n = Number(v);
+  const p = Number.isInteger(precision) ? precision : n >= 1000 ? 2 : n >= 10 ? 3 : 5;
+  return n.toLocaleString('en-US', { minimumFractionDigits: p, maximumFractionDigits: p });
+}
+
+export function fmtMoney(v, currency = 'USD') {
+  if (v === null || v === undefined) return '';
+  const n = Number(v);
+  const s = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${n < 0 ? '−' : n > 0 ? '+' : ''}${s} ${currency}`;
+}
+
+export function timeAgo(iso) {
+  const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 45) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  if (s < 86400 * 7) return `${Math.round(s / 86400)} d ago`;
+  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+export function dateTime(iso) {
+  return new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+export function loading(text = 'Loading') {
+  return h('div', { class: 'loading-block' }, h('div', { class: 'spinner' }), h('span', null, text));
+}
+
+export function errorBlock(message, retry) {
+  return h('div', { class: 'panel panel-pad' },
+    h('div', { class: 'alert alert-error' }, message),
+    retry ? h('div', { style: 'margin-top:14px' }, h('button', { class: 'btn btn-ghost btn-sm', onclick: retry }, 'Try again')) : null);
+}
+
+// Form helper: shows field errors returned by the server.
+export function field(label, input, hint) {
+  const err = h('div', { class: 'field-error', hidden: true });
+  const wrap = h('label', { class: 'field' }, h('span', null, label), input, hint ? h('small', null, hint) : null, err);
+  wrap.setError = (msg) => {
+    wrap.classList.toggle('has-error', Boolean(msg));
+    err.hidden = !msg;
+    err.textContent = msg || '';
+  };
+  return wrap;
+}
+
+export function showFieldErrors(fields, err) {
+  const map = (err && err.details && err.details.fields) || {};
+  for (const [k, f] of Object.entries(fields)) f.setError(map[k] || '');
+}
+
+export const ACTIVITY_LABELS = {
+  'auth.registered': 'Account created',
+  'auth.founder_registered': 'Founder account created',
+  'auth.login': 'Signed in',
+  'auth.login_failed': 'Failed sign-in attempt',
+  'auth.account_locked': 'Account temporarily locked after failed sign-ins',
+  'auth.password_reset': 'Password reset',
+  'auth.reset_requested': 'Password reset requested',
+  'account.password_changed': 'Password changed',
+  'account.sessions_revoked': 'Signed out other devices',
+  'profile.updated': 'Profile updated',
+  'profile.avatar_updated': 'Profile photo updated',
+  'analysis.started': 'Chart analysis started',
+  'analysis.rerun': 'Chart analysis re-run',
+  'analysis.deleted': 'Analysis deleted',
+};

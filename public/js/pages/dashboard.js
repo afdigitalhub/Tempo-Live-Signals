@@ -1,0 +1,100 @@
+import { api } from '../api.js';
+import { h, clear, icon, fmtMoney, timeAgo, loading, errorBlock, founderBadge } from '../ui.js';
+
+function equityChart(points) {
+  const W = 800, H = 200, padT = 16, padB = 18;
+  const vals = [0, ...points.map((p) => p.v)];
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const span = max - min || 1;
+  const x = (i) => (i / (vals.length - 1)) * W;
+  const y = (v) => padT + (1 - (v - min) / span) * (H - padT - padB);
+  const line = vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ');
+  const area = `${line} L${W} ${H} L0 ${H} Z`;
+  const last = vals[vals.length - 1];
+  const wrap = document.createElement('div');
+  wrap.className = 'equity';
+  wrap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Equity curve from closed journal trades">
+    <defs><linearGradient id="eqf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2FD4E6" stop-opacity=".28"/><stop offset="1" stop-color="#2FD4E6" stop-opacity="0"/></linearGradient></defs>
+    <line x1="0" x2="${W}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="#2a3a5c" stroke-dasharray="4 6"/>
+    <path d="${area}" fill="url(#eqf)"/>
+    <path d="${line}" fill="none" stroke="${last >= 0 ? '#2FD4E6' : '#F0506E'}" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+  </svg>`;
+  return wrap;
+}
+
+function emptyEquity() {
+  const wrap = document.createElement('div');
+  wrap.className = 'equity-empty';
+  wrap.innerHTML = '<svg viewBox="0 0 800 200" preserveAspectRatio="none" aria-hidden="true"><line x1="0" x2="800" y1="120" y2="120" stroke="#22304a" stroke-dasharray="4 8"/></svg>';
+  wrap.append(h('p', null, 'Win rate, profit factor, drawdown and your equity curve appear here once you close your first trade in the journal.'));
+  return wrap;
+}
+
+function kpi(label, value) {
+  const empty = value === null || value === undefined || value === '';
+  return h('div', { class: 'kpi' }, h('span', null, label), h('b', { class: empty ? 'none' : '' }, empty ? 'No data' : value));
+}
+
+export async function render(root, ctx) {
+  clear(root, loading('Loading your dashboard'));
+  let d;
+  try {
+    d = await api.get('/api/dashboard');
+  } catch (err) {
+    return clear(root, errorBlock(err.message, () => render(root, ctx)));
+  }
+  const j = d.journal;
+  const a = d.analyses;
+  const u = ctx.user;
+  const cur = d.currency;
+  const hasTrades = j.totalTrades > 0;
+
+  const pulse = h('section', { class: 'panel pulse-panel span-12' },
+    h('div', { class: 'pulse-top' },
+      h('div', null,
+        h('div', { class: 'pnl-label' }, 'Net profit and loss'),
+        h('div', { class: `pnl-value ${hasTrades ? (j.netPnl >= 0 ? 'pos' : 'neg') : 'faint'}` }, hasTrades ? fmtMoney(j.netPnl, cur) : `0.00 ${cur}`),
+        h('div', { class: 'pnl-sub' }, hasTrades ? `From ${j.totalTrades} closed trade${j.totalTrades === 1 ? '' : 's'} in your journal` : 'No closed trades recorded yet'))),
+    hasTrades && j.equity.length ? equityChart(j.equity) : emptyEquity(),
+    hasTrades
+      ? h('div', { class: 'kpis' },
+          kpi('Total trades', String(j.totalTrades)),
+          kpi('Win rate', j.winRate === null ? null : `${j.winRate}%`),
+          kpi('Wins / losses', `${j.wins} / ${j.losses}`),
+          kpi('Profit factor', j.profitFactor === null ? (j.losses === 0 && j.wins > 0 ? 'No losses yet' : null) : String(j.profitFactor)),
+          kpi('Average planned R:R', j.avgPlannedRR === null ? null : `1 : ${j.avgPlannedRR}`),
+          kpi('Max drawdown', fmtMoney(-j.maxDrawdown, cur).replace('+', '')))
+      : null);
+
+  const recent = h('section', { class: 'panel panel-pad span-7' },
+    h('div', { class: 'panel-head' }, h('h2', null, 'Recent analyses'), h('a', { href: '/analyse', 'data-link': true, class: 'btn btn-ghost btn-sm' }, icon('upload'), 'New analysis')),
+    a.recent.length
+      ? h('div', { class: 'rows' }, a.recent.map((r) =>
+          h('a', { class: 'row hist', href: `/analyse/${r.id}`, 'data-link': true },
+            r.decision ? h('span', { class: `decision ${r.decision}` }, r.decision) : h('span', { class: 'decision none' }, r.status === 'processing' ? 'Running' : r.status === 'failed' ? 'Failed' : 'Unclear'),
+            h('span', { class: 'grow' }, h('span', { class: 'title' }, [r.instrument || 'Unknown instrument', r.timeframe].filter(Boolean).join(' ')), h('span', { class: 'meta' }, timeAgo(r.createdAt))),
+            r.confidence !== null && r.decision ? h('span', { class: 'conf-mini' }, `${r.confidence}%`) : null)))
+      : h('p', { class: 'empty-inline' }, h('b', null, 'No analyses yet'), 'Upload a chart screenshot to get your first BUY, SELL or WAIT report.'));
+
+  const recorded = Object.values(a.outcomes).reduce((s, n) => s + n, 0);
+  const wins = (a.outcomes.tp1 || 0) + (a.outcomes.tp2 || 0);
+  const decided = wins + (a.outcomes.sl || 0);
+  const summary = h('section', { class: 'panel panel-pad span-5' },
+    h('div', { class: 'panel-head' }, h('h2', null, 'Your analysis record')),
+    h('div', { class: 'stat-strip two' },
+      h('div', null, h('span', null, 'Analyses'), h('b', null, String(a.total))),
+      h('div', null, h('span', null, 'Results recorded'), h('b', null, String(recorded)))),
+    h('div', { class: 'split' },
+      ['BUY', 'SELL', 'WAIT'].map((k) => h('div', { class: 'split-row' }, h('span', { class: `decision ${k}` }, k), h('span', { class: 'bar' }, h('i', { class: k, style: `width:${a.total ? Math.round((a.byDecision[k] / a.total) * 100) : 0}%` })), h('b', null, String(a.byDecision[k]))))),
+    h('p', { class: 'muted small-note' }, decided
+      ? `Of the BUY and SELL setups you recorded, ${wins} reached a target and ${a.outcomes.sl || 0} hit the stop loss.`
+      : 'Record how each BUY or SELL played out on its report. Your real hit rate will show here.'));
+
+  clear(root,
+    h('div', { class: 'page-head' },
+      h('div', null,
+        h('div', { class: 'hello' }, h('h1', null, `Hello, ${u.displayName.split(' ')[0]}`), u.isFounder && u.isVerified ? founderBadge() : null),
+        h('p', { class: 'lede' }, 'Your performance, analyses and results in one place. Every figure comes from your own records.'))),
+    d.announcement ? h('div', { class: 'announcement' }, icon('info'), h('span', null, d.announcement)) : null,
+    h('div', { class: 'dash' }, pulse, recent, summary));
+}

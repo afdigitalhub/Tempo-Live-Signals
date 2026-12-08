@@ -1,0 +1,361 @@
+import { api } from '../api.js';
+import { h, clear, icon, toast, fmtPrice, timeAgo, dateTime, loading, errorBlock } from '../ui.js';
+
+const ACCEPT = ['image/png', 'image/jpeg', 'image/webp'];
+const MAX_BYTES = 8 * 1024 * 1024;
+const TIMEFRAMES = ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1', 'W1'];
+
+// Makes phone screenshots small enough to upload quickly without losing chart detail.
+async function prepareImage(file) {
+  if (ACCEPT.includes(file.type) && file.size <= 4 * 1024 * 1024) return file;
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error('This file could not be opened as an image. Please use a PNG, JPG or WebP screenshot.');
+  }
+  const maxSide = 2400;
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.92));
+  if (!blob || blob.size > MAX_BYTES) throw new Error('This image is too large. Please upload a screenshot under 8 MB.');
+  return blob;
+}
+
+const pct = (n) => `${n}%`;
+
+function decisionIcon(d) {
+  return icon(d === 'BUY' ? 'up' : d === 'SELL' ? 'down' : 'pause', 'decision-icon');
+}
+
+function levelCell(label, value, precision, cls = '') {
+  return h('div', { class: 'lvl' }, h('span', null, label), h('b', { class: cls }, value === null || value === undefined ? 'Not readable' : fmtPrice(value, precision)));
+}
+
+function entryText(s, p) {
+  if (!s || s.entryLow === null) return null;
+  return s.entryLow === s.entryHigh ? fmtPrice(s.entryLow, p) : `${fmtPrice(s.entryLow, p)} – ${fmtPrice(s.entryHigh, p)}`;
+}
+
+function section(title, ...body) {
+  return h('section', { class: 'rsec' }, h('h3', null, title), ...body);
+}
+
+function bullets(items, cls = '') {
+  return h('ul', { class: `blist ${cls}` }, items.map((t) => h('li', null, t)));
+}
+
+function confidenceDetails(c) {
+  const details = h('details', { class: 'conf-details' },
+    h('summary', null, icon('info'), 'What this confidence means'),
+    h('p', null, c.meaning),
+    h('ul', { class: 'checks' },
+      c.checks.map((k) => h('li', { class: k.result },
+        icon(k.result === 'met' ? 'check' : k.result === 'not_met' ? 'x' : 'info'),
+        h('span', null, k.label), h('em', null, k.result === 'not_visible' ? 'Not counted' : k.result === 'met' ? `+${k.weight}` : '0')))),
+    c.penalties.length ? h('ul', { class: 'checks' }, c.penalties.map((p) => h('li', { class: 'not_met' }, icon('x'), h('span', null, p.reason), h('em', null, String(p.points))))) : null,
+    h('p', { class: 'faint' }, `BUY or SELL needs at least ${c.tradeThreshold}. ${c.calibration}`));
+  return details;
+}
+
+function reportView(a, { onRerun, onDelete, onOutcome }) {
+  const r = a.report;
+  const d = r.decision;
+  const p = r.precision;
+  const s = r.setup;
+  const rr = r.riskReward || {};
+
+  const head = h('div', { class: 'r-head' },
+    h('div', null,
+      h('div', { class: 'r-inst' }, r.instrument || 'Instrument not detected', h('span', { class: 'tf' }, r.timeframe || 'Timeframe not detected')),
+      h('div', { class: `r-decision ${d}` }, decisionIcon(d), d)),
+    h('div', { class: `r-conf ${d}` }, h('b', null, pct(r.confidence.score)), h('span', null, d === 'WAIT' ? 'Setup confidence' : 'Analytical confidence')));
+
+  const summary = r.summary ? h('p', { class: 'r-summary' }, r.summary) : null;
+
+  let levels;
+  if (s) {
+    levels = h('div', { class: 'r-levels-wrap' },
+      r.setupIsConditional ? h('p', { class: 'r-cond' }, 'Levels to watch. This is not a trade yet.') : null,
+      h('div', { class: 'r-levels' },
+        h('div', { class: 'lvl wide' }, h('span', null, 'Entry'), h('b', null, entryText(s, p) || 'Not readable')),
+        levelCell('Stop loss', s.stopLoss, p, 'neg'),
+        levelCell('Take profit 1', s.takeProfit1, p, 'pos'),
+        levelCell('Take profit 2', s.takeProfit2, p, 'pos'),
+        h('div', { class: 'lvl' }, h('span', null, 'Risk to reward'),
+          h('b', null, rr.tp1 ? `1 : ${rr.tp1}` : 'n/a'), rr.tp2 ? h('small', { class: 'rr2' }, `1 : ${rr.tp2} to TP2`) : null)));
+  } else {
+    levels = h('div', { class: 'r-noprices' }, icon('info'),
+      h('p', null, r.priceAxisReadable ? 'No trade levels for this chart yet.' : 'The price scale could not be read reliably, so no prices are given. Upload a screenshot with the right-hand price axis visible.'));
+  }
+
+  const whyTitle = d === 'WAIT' ? 'Why wait?' : `Why ${d.toLowerCase()}?`;
+  const why = r.reasonsFor.length ? h('div', { class: `r-why ${d}` }, h('h3', null, whyTitle), bullets(r.reasonsFor)) : null;
+
+  const downgrade = r.downgradedToWait
+    ? h('div', { class: 'alert alert-info r-downgrade' },
+        h('b', null, `The first read leaned ${r.aiDecision}, but our safety checks changed it to WAIT.`),
+        bullets(r.downgradeReasons))
+    : null;
+
+  const card = h('article', { class: `report ${d}` }, head, summary, levels, why,
+    d === 'WAIT' && r.waitTrigger ? h('div', { class: 'r-trigger' }, h('b', null, 'What would change this: '), r.waitTrigger) : null);
+
+  const m = r.market;
+  const details = h('div', { class: 'r-details' },
+    downgrade,
+    section('What the chart is saying',
+      h('dl', { class: 'facts' },
+        h('dt', null, 'Trend'), h('dd', null, m.trend.charAt(0).toUpperCase() + m.trend.slice(1)),
+        m.structure ? [h('dt', null, 'Structure'), h('dd', null, m.structure)] : null,
+        m.momentum ? [h('dt', null, 'Momentum'), h('dd', null, m.momentum)] : null,
+        m.buyers ? [h('dt', null, 'Buyers'), h('dd', null, m.buyers)] : null,
+        m.sellers ? [h('dt', null, 'Sellers'), h('dd', null, m.sellers)] : null)),
+    m.candles.length ? section('Candlestick evidence', bullets(m.candles)) : null,
+    section('Indicators', r.visibleIndicators.length && m.indicators.length ? bullets(m.indicators) : h('p', { class: 'muted' }, 'No indicators are visible on this chart, so none were analysed.')),
+    r.keyLevels.length ? section('Levels that matter', h('ul', { class: 'blist levels' }, r.keyLevels.map((k) => h('li', null, h('b', null, k.price !== null ? fmtPrice(k.price, p) : k.kind.replace('_', ' ')), ' ', k.note)))) : null,
+    r.reasonsAgainst.length ? section('Against this call', bullets(r.reasonsAgainst, 'against')) : null,
+    r.invalidation ? section('What would invalidate it', h('p', null, r.invalidation)) : null,
+    r.watchNext ? section('What to watch next', h('p', null, r.watchNext)) : null,
+    r.riskNotes ? section('Risk notes', h('p', null, r.riskNotes)) : null,
+    section('About this confidence score', confidenceDetails(r.confidence)),
+    h('p', { class: 'faint r-foot' }, r.singleTimeframeNote, ' Educational analysis, not financial advice. Always size your position to your own risk.'));
+
+  // Correct detected details and re-run
+  const instIn = h('input', { class: 'input', value: r.instrument || '', placeholder: 'EURUSD', maxlength: 12, autocapitalize: 'characters' });
+  const tfIn = h('select', { class: 'input' }, h('option', { value: '' }, 'Detect'), TIMEFRAMES.map((t) => h('option', { value: t, selected: t === r.timeframe }, t)));
+  const rerunBtn = h('button', { class: 'btn btn-primary btn-sm', type: 'submit' }, 'Re-run analysis');
+  const correct = h('details', { class: 'correct' },
+    h('summary', null, icon('edit'), 'Wrong instrument or timeframe?'),
+    h('form', { class: 'correct-form', onsubmit: (e) => { e.preventDefault(); onRerun(instIn.value.trim(), tfIn.value, rerunBtn); } },
+      h('label', { class: 'field' }, h('span', null, 'Instrument'), instIn),
+      h('label', { class: 'field' }, h('span', null, 'Timeframe'), tfIn),
+      rerunBtn));
+
+  let outcome = null;
+  if (d === 'BUY' || d === 'SELL') {
+    const opts = [['tp1', 'Hit TP1'], ['tp2', 'Hit TP2'], ['sl', 'Hit stop loss'], ['not_triggered', 'Entry not reached']];
+    outcome = h('div', { class: 'outcome' },
+      h('span', null, 'How did it play out?'),
+      h('div', { class: 'chips' }, opts.map(([k, label]) => h('button', { class: `chip ${a.outcome === k ? 'on' : ''}`, type: 'button', onclick: () => onOutcome(a.outcome === k ? null : k) }, label))),
+      h('small', { class: 'faint' }, 'Recording results lets TEMPOFX measure how reliable its confidence scores really are.'));
+  }
+
+  const actions = h('div', { class: 'r-actions' },
+    h('a', { class: 'btn btn-primary', href: '/analyse', 'data-link': true }, icon('upload'), 'Analyse another chart'),
+    h('button', { class: 'btn btn-ghost', type: 'button', onclick: onDelete }, icon('trash'), 'Delete'));
+
+  return h('div', { class: 'r-layout' },
+    h('div', { class: 'r-main' }, card, outcome, correct, actions),
+    h('div', { class: 'r-side' },
+      a.imageUrl ? h('figure', { class: 'r-shot' }, h('img', { src: a.imageUrl, alt: `Uploaded chart${r.instrument ? ' for ' + r.instrument : ''}` }), h('figcaption', { class: 'faint' }, `Analysed ${dateTime(a.completedAt || a.createdAt)}${a.durationMs ? ` in ${Math.max(1, Math.round(a.durationMs / 1000))} s` : ''}`)) : null,
+      details));
+}
+
+function processingView(a) {
+  return h('div', { class: 'processing' },
+    h('div', { class: 'scan' }, a.imageUrl ? h('img', { src: a.imageUrl, alt: 'Your chart' }) : null, h('span', { class: 'scan-line' })),
+    h('div', { class: 'processing-text' }, h('div', { class: 'spinner' }), h('div', null, h('b', null, 'Analysing your chart'), h('p', { class: 'muted' }, 'This usually takes 10 to 40 seconds. You can leave this page; the result is saved to your history.'))));
+}
+
+function unclearView(a) {
+  return h('div', { class: 'panel panel-pad unclear' },
+    h('div', { class: 'r-decision WAIT' }, icon('image', 'decision-icon'), 'Clearer screenshot needed'),
+    h('p', null, a.report.readabilityIssue),
+    h('ul', { class: 'blist' },
+      h('li', null, 'Show the whole chart with the price scale on the right.'),
+      h('li', null, 'Include the symbol and timeframe at the top.'),
+      h('li', null, 'Show at least 40 to 60 recent candles; avoid zooming too far in or out.')),
+    h('div', { class: 'r-actions' }, h('a', { class: 'btn btn-primary', href: '/analyse', 'data-link': true }, icon('upload'), 'Upload a clearer screenshot')));
+}
+
+function failedView(a, retry) {
+  return h('div', { class: 'panel panel-pad' },
+    h('div', { class: 'alert alert-error' }, a.error || 'The analysis could not be completed.'),
+    h('p', { class: 'muted', style: 'margin-top:12px' }, 'This attempt did not count towards your daily limit.'),
+    h('div', { class: 'r-actions' },
+      retry,
+      h('a', { class: 'btn btn-ghost', href: '/analyse', 'data-link': true }, 'Upload a different chart')));
+}
+
+async function showAnalysis(root, ctx) {
+  let timer = null;
+  let stopped = false;
+  const started = Date.now();
+
+  const load = async () => {
+    let a;
+    try {
+      a = (await api.get(`/api/analyses/${ctx.params.id}`)).analysis;
+    } catch (err) {
+      if (!stopped) clear(root, errorBlock(err.status === 404 ? 'This analysis was not found. It may have been deleted.' : err.message, err.status === 404 ? null : load));
+      return;
+    }
+    if (stopped) return;
+    const back = h('a', { class: 'back-link', href: '/analyse', 'data-link': true }, icon('back'), 'All analyses');
+    if (a.status === 'processing') {
+      if (!root.querySelector('.processing')) clear(root, back, processingView(a));
+      if (Date.now() - started < 180_000) timer = setTimeout(load, 1500);
+      else clear(root, back, errorBlock('This is taking longer than expected. Refresh the page in a minute to check again.', load));
+      return;
+    }
+    if (a.status === 'needs_clearer_image') return clear(root, back, unclearView(a));
+    if (a.status === 'failed') {
+      const retry = h('button', { class: 'btn btn-primary', onclick: () => rerun('', '', retry) }, 'Try again');
+      return clear(root, back, failedView(a, retry));
+    }
+    clear(root, back, reportView(a, {
+      onRerun: (inst, tf, btn) => rerun(inst, tf, btn),
+      onDelete: async () => {
+        if (!confirmDelete()) return;
+        try {
+          await api.del(`/api/analyses/${a.id}`);
+          toast('Analysis deleted', 'ok');
+          ctx.navigate('/analyse', { replace: true });
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      },
+      onOutcome: async (outcome) => {
+        try {
+          await api.post(`/api/analyses/${a.id}/outcome`, { outcome });
+          toast(outcome ? 'Result recorded' : 'Result cleared', 'ok');
+          load();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      },
+    }));
+  };
+
+  const rerun = async (instrument, timeframe, btn) => {
+    if (btn) btn.disabled = true;
+    try {
+      const r = await api.post(`/api/analyses/${ctx.params.id}/rerun`, { instrument, timeframe });
+      ctx.navigate(`/analyse/${r.analysis.id}`);
+    } catch (err) {
+      toast(err.message, 'error');
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  clear(root, loading('Loading analysis'));
+  await load();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
+
+// Uses a small in-page confirmation instead of a browser pop-up.
+let deleteArmed = 0;
+function confirmDelete() {
+  if (Date.now() - deleteArmed < 4000) return true;
+  deleteArmed = Date.now();
+  toast('Tap Delete again to confirm.');
+  return false;
+}
+
+function historyList(items) {
+  if (!items.length) {
+    return h('p', { class: 'empty-inline' }, h('b', null, 'No analyses yet'), 'Your reports are saved here so you can review them later.');
+  }
+  return h('div', { class: 'rows' }, items.map((a) =>
+    h('a', { class: 'row hist', href: `/analyse/${a.id}`, 'data-link': true },
+      a.decision ? h('span', { class: `decision ${a.decision}` }, a.decision)
+        : h('span', { class: 'decision none' }, a.status === 'processing' ? 'Running' : a.status === 'needs_clearer_image' ? 'Unclear' : 'Failed'),
+      h('span', { class: 'grow' },
+        h('span', { class: 'title' }, [a.instrument || 'Unknown instrument', a.timeframe].filter(Boolean).join(' ')),
+        h('span', { class: 'meta' }, timeAgo(a.createdAt))),
+      a.confidence !== null && a.decision ? h('span', { class: 'conf-mini' }, `${a.confidence}%`) : null)));
+}
+
+async function showUpload(root, ctx) {
+  const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/*', hidden: true });
+  const quotaEl = h('span', { class: 'quota' });
+  const zoneMsg = h('div', { class: 'zone-msg' });
+  const zone = h('button', { class: 'dropzone', type: 'button', 'aria-describedby': 'zone-help' },
+    h('span', { class: 'zone-icon' }, icon('upload')),
+    h('span', { class: 'zone-title' }, 'Upload your chart screenshot'),
+    h('span', { class: 'zone-help', id: 'zone-help' }, 'PNG, JPG or WebP up to 8 MB. Any platform, any timeframe.'),
+    zoneMsg);
+  const errorEl = h('div', { class: 'alert alert-error', hidden: true, role: 'alert' });
+  const offline = h('div', { class: 'alert alert-info', hidden: true });
+  const history = h('div', null, loading('Loading your history'));
+
+  let engineReady = false;
+  let busy = false;
+
+  const startUpload = async (file) => {
+    if (busy || !file) return;
+    errorEl.hidden = true;
+    if (!engineReady) return;
+    busy = true;
+    zone.classList.add('busy');
+    zoneMsg.textContent = 'Uploading';
+    try {
+      const blob = await prepareImage(file);
+      if (blob.size > MAX_BYTES) throw new Error('This image is too large. Please upload a screenshot under 8 MB.');
+      const r = await api.upload('/api/analyses', blob);
+      ctx.navigate(`/analyse/${r.analysis.id}`);
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.hidden = false;
+      zoneMsg.textContent = '';
+      zone.classList.remove('busy');
+      busy = false;
+    } finally {
+      input.value = '';
+    }
+  };
+
+  zone.addEventListener('click', () => { if (engineReady && !busy) input.click(); });
+  input.addEventListener('change', () => startUpload(input.files[0]));
+  zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drag'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag'));
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    zone.classList.remove('drag');
+    startUpload(e.dataTransfer.files[0]);
+  });
+  const onPaste = (e) => {
+    const item = [...(e.clipboardData ? e.clipboardData.items : [])].find((i) => i.type.startsWith('image/'));
+    if (item) startUpload(item.getAsFile());
+  };
+  document.addEventListener('paste', onPaste);
+
+  clear(root,
+    h('div', { class: 'page-head analyse-head' },
+      h('div', null, h('h1', null, 'Analyse a chart'), h('p', { class: 'lede' }, 'One screenshot is enough. You get BUY, SELL or WAIT with entry, stop loss, two targets and the evidence behind it.')),
+      quotaEl),
+    h('div', { class: 'upload-area' }, offline, zone, input, errorEl),
+    h('section', { class: 'panel panel-pad history' }, h('div', { class: 'panel-head' }, h('h2', null, 'Your recent analyses')), history));
+
+  try {
+    const [q, list] = await Promise.all([api.get('/api/analyses/quota'), api.get('/api/analyses')]);
+    engineReady = q.engine.configured;
+    if (!engineReady) {
+      zone.disabled = true;
+      zone.classList.add('off');
+      offline.hidden = false;
+      offline.textContent = ctx.user.isFounder
+        ? 'The analysis engine is not connected yet. Add the AI_API_KEY setting on Render to switch it on. Until then no analysis can run, and nothing is faked.'
+        : 'The analysis engine is being connected. Uploads open as soon as it is live. Nothing is faked in the meantime.';
+    }
+    quotaEl.textContent = q.limit === null ? 'Unlimited analyses' : `${q.remaining} of ${q.limit} left today`;
+    if (q.remaining === 0) quotaEl.classList.add('empty');
+    clear(history, historyList(list.analyses));
+  } catch (err) {
+    clear(history, errorBlock(err.message));
+  }
+
+  return () => document.removeEventListener('paste', onPaste);
+}
+
+export function render(root, ctx) {
+  root.classList.add('analyse-page');
+  return ctx.params.id ? showAnalysis(root, ctx) : showUpload(root, ctx);
+}

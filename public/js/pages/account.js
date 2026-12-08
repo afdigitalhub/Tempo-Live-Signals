@@ -1,0 +1,138 @@
+import { api } from '../api.js';
+import { h, clear, icon, avatar, verifiedBadge, founderBadge, field, showFieldErrors, toast, timeAgo, loading, errorBlock, ACTIVITY_LABELS } from '../ui.js';
+
+const LEVELS = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced', professional: 'Professional' };
+
+export async function render(root, ctx) {
+  clear(root, loading('Loading your account'));
+  let profile, activity, sess;
+  try {
+    [profile, activity, sess] = await Promise.all([api.get('/api/profile'), api.get('/api/activity'), api.get('/api/account/sessions')]);
+  } catch (err) {
+    return clear(root, errorBlock(err.message, () => render(root, ctx)));
+  }
+  let user = profile.user;
+
+  // Header
+  const photoInput = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
+  const avatarSlot = h('span', null, avatar(user, 'lg'));
+  const head = h('section', { class: 'panel panel-pad span-12' },
+    h('div', { class: 'profile-head' },
+      avatarSlot,
+      h('div', { class: 'who' },
+        h('h2', null, user.displayName, user.isFounder && user.isVerified ? verifiedBadge() : null),
+        h('p', { class: 'muted' }, user.email),
+        h('div', { style: 'display:flex;gap:8px;margin-top:8px;flex-wrap:wrap' },
+          user.isFounder ? founderBadge() : h('span', { class: `badge-role ${user.role}` }, user.role === 'admin' ? 'Admin' : 'Member'),
+          h('span', { class: 'badge-role' }, `Joined ${new Date(user.createdAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`))),
+      h('div', { style: 'margin-left:auto;display:flex;gap:8px;flex-wrap:wrap' },
+        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => photoInput.click() }, 'Change photo'),
+        photoInput)));
+  photoInput.addEventListener('change', async () => {
+    const f = photoInput.files[0];
+    if (!f) return;
+    try {
+      const r = await api.upload('/api/profile/avatar', f);
+      user = r.user;
+      ctx.setUser(user);
+      clear(avatarSlot, avatar(user, 'lg'));
+      toast('Photo updated', 'ok');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    photoInput.value = '';
+  });
+
+  // Profile form
+  const name = h('input', { class: 'input', value: user.displayName, maxlength: 60 });
+  const tzs = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : ['UTC', 'Africa/Accra'];
+  const tz = h('select', { class: 'input' }, ['UTC', ...tzs.filter((t) => t !== 'UTC')].map((t) => h('option', { value: t, selected: t === user.timezone }, t)));
+  const cur = h('select', { class: 'input' }, profile.options.currencies.map((c) => h('option', { value: c, selected: c === user.baseCurrency }, c)));
+  const risk = h('input', { class: 'input', type: 'number', step: '0.05', min: '0.05', max: '10', value: user.defaultRiskPct, inputmode: 'decimal' });
+  const level = h('select', { class: 'input' }, profile.options.experience.map((l) => h('option', { value: l, selected: l === user.experienceLevel }, LEVELS[l])));
+  const bio = h('textarea', { class: 'input', maxlength: 280 }, user.bio);
+  const f = {
+    displayName: field('Display name', name),
+    timezone: field('Time zone', tz),
+    baseCurrency: field('Account currency', cur, 'Used for profit and loss on your dashboard.'),
+    defaultRiskPct: field('Default risk per trade (%)', risk, 'Most professionals risk 0.5% to 2% per trade.'),
+    experienceLevel: field('Experience', level),
+    bio: field('About you', bio, 'Optional. Up to 280 characters.'),
+  };
+  const saveBtn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Save changes');
+  const profileForm = h('form', { class: 'form', novalidate: true },
+    f.displayName, h('div', { class: 'form-row' }, f.timezone, f.baseCurrency), h('div', { class: 'form-row' }, f.defaultRiskPct, f.experienceLevel), f.bio,
+    h('div', { class: 'form-actions' }, saveBtn));
+  profileForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    saveBtn.disabled = true;
+    showFieldErrors(f, null);
+    try {
+      const r = await api.patch('/api/profile', {
+        displayName: name.value, timezone: tz.value, baseCurrency: cur.value, defaultRiskPct: Number(risk.value), experienceLevel: level.value, bio: bio.value,
+      });
+      user = r.user;
+      ctx.setUser(user);
+      toast('Changes saved', 'ok');
+    } catch (err) {
+      showFieldErrors(f, err);
+      toast(err.message, 'error');
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+
+  // Password
+  const curPw = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
+  const newPw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password' });
+  const pf = { currentPassword: field('Current password', curPw), newPassword: field('New password', newPw, 'At least 10 characters, with letters and numbers.') };
+  const pwBtn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Change password');
+  const pwForm = h('form', { class: 'form', novalidate: true }, pf.currentPassword, pf.newPassword, h('div', { class: 'form-actions' }, pwBtn));
+  pwForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    pwBtn.disabled = true;
+    showFieldErrors(pf, null);
+    try {
+      await api.post('/api/account/password', { currentPassword: curPw.value, newPassword: newPw.value });
+      curPw.value = '';
+      newPw.value = '';
+      toast('Password changed. Other devices were signed out.', 'ok');
+    } catch (err) {
+      showFieldErrors(pf, err);
+      toast(err.message, 'error');
+    } finally {
+      pwBtn.disabled = false;
+    }
+  });
+
+  const others = sess.sessions.filter((s) => !s.current).length;
+  const devices = h('section', { class: 'panel panel-pad' },
+    h('div', { class: 'panel-head' }, h('h2', null, 'Devices')),
+    h('p', { class: 'muted' }, others ? `You are signed in on ${others} other device${others === 1 ? '' : 's'}.` : 'You are only signed in on this device.'),
+    h('div', { class: 'form-actions', style: 'margin-top:14px' },
+      others ? h('button', { class: 'btn btn-ghost btn-sm', onclick: async () => {
+        try {
+          await api.post('/api/account/sessions/revoke-others');
+          toast('Other devices signed out', 'ok');
+          render(root, ctx);
+        } catch (err) { toast(err.message, 'error'); }
+      } }, 'Sign out other devices') : null,
+      h('button', { class: 'btn btn-danger btn-sm', onclick: async () => {
+        try { await api.post('/api/auth/logout'); } catch { /* signed out anyway */ }
+        location.href = '/login';
+      } }, icon('logout'), 'Sign out')));
+
+  const act = h('section', { class: 'panel panel-pad' },
+    h('div', { class: 'panel-head' }, h('h2', null, 'Recent account activity')),
+    h('div', { class: 'rows' }, activity.activity.map((a) => h('div', { class: 'row' }, h('span', { class: 'grow' }, ACTIVITY_LABELS[a.action] || a.action), h('span', { class: 'meta' }, timeAgo(a.at))))));
+
+  clear(root,
+    h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Account'), h('p', { class: 'lede' }, 'Your profile, security and devices.'))),
+    h('div', { class: 'dash' },
+      head,
+      h('section', { class: 'panel panel-pad span-7' }, h('div', { class: 'panel-head' }, h('h2', null, 'Profile')), profileForm),
+      h('div', { class: 'span-5', style: 'display:grid;gap:18px;align-content:start' },
+        h('section', { class: 'panel panel-pad' }, h('div', { class: 'panel-head' }, h('h2', null, 'Password')), pwForm),
+        devices,
+        act)));
+}

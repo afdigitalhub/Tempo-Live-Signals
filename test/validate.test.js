@@ -1,0 +1,105 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { buildReport, normalizeInstrument, normalizeTimeframe, TRADE_THRESHOLD } = require('../server/analysis/validate');
+const { computeStats } = require('../server/lib/stats');
+const { sellReading, unreadable } = require('./fixtures');
+
+test('a clean, well-evidenced SELL is published with server-calculated risk to reward', () => {
+  const out = buildReport(sellReading());
+  assert.equal(out.status, 'completed');
+  assert.equal(out.decision, 'SELL');
+  assert.equal(out.instrument, 'EURUSD');
+  assert.equal(out.timeframe, 'H4');
+  assert.ok(out.confidence >= TRADE_THRESHOLD && out.confidence <= 95);
+  // entry mid 1.0868, risk 0.0027, TP1 reward 0.0056 -> 2.07
+  assert.equal(out.report.riskReward.tp1, 2.07);
+  assert.equal(out.report.riskReward.tp2, 3.85);
+  assert.equal(out.report.downgradedToWait, false);
+  assert.equal(out.report.precision, 4);
+});
+
+test('confidence is never 100 and ignores indicators when none are visible', () => {
+  const out = buildReport(sellReading({ evidence: { indicators_support: null }, chart: { visible_indicators: [] } }));
+  assert.equal(out.confidence, 95);
+  const ind = out.report.confidence.checks.find((c) => c.key === 'indicators_support');
+  assert.equal(ind.result, 'not_visible');
+});
+
+test('a BUY with the stop loss above entry is downgraded to WAIT', () => {
+  const r = sellReading({ top: { decision: 'BUY' } });
+  const out = buildReport(r);
+  assert.equal(out.decision, 'WAIT');
+  assert.equal(out.report.aiDecision, 'BUY');
+  assert.ok(out.report.downgradeReasons.some((m) => m.includes('For a buy')));
+});
+
+test('unreadable price axis means no prices and no trade', () => {
+  const out = buildReport(sellReading({ chart: { price_axis_readable: false } }));
+  assert.equal(out.decision, 'WAIT');
+  assert.equal(out.report.setup, null);
+  assert.equal(out.report.lastPrice, null);
+  assert.ok(out.report.downgradeReasons.some((m) => m.includes('price scale')));
+});
+
+test('prices outside the visible chart are rejected', () => {
+  const out = buildReport(sellReading({ setup: { take_profit_2: 0.95 } }));
+  assert.equal(out.decision, 'WAIT');
+  assert.ok(out.report.downgradeReasons.some((m) => m.includes('outside the prices visible')));
+});
+
+test('weak evidence turns a SELL into WAIT', () => {
+  const out = buildReport(sellReading({ evidence: { confirmation_candle: false, momentum_supports: false, room_to_target: false, conflicts: ['Strong support just below', 'Higher-timeframe uptrend visible'] } }));
+  assert.ok(out.confidence < TRADE_THRESHOLD);
+  assert.equal(out.decision, 'WAIT');
+  assert.equal(out.report.setupIsConditional, true);
+});
+
+test('poor reward to risk turns a trade into WAIT', () => {
+  const out = buildReport(sellReading({ setup: { take_profit_1: 1.0850, take_profit_2: 1.0840 } }));
+  assert.equal(out.decision, 'WAIT');
+  assert.ok(out.report.downgradeReasons.some((m) => m.includes('times the risk')));
+});
+
+test('an unreadable screenshot asks for a clearer image', () => {
+  const out = buildReport(unreadable);
+  assert.equal(out.status, 'needs_clearer_image');
+  assert.match(out.report.readabilityIssue, /glare/);
+});
+
+test('trader corrections override detected instrument and timeframe', () => {
+  const out = buildReport(sellReading(), { instrument: 'GBPUSD', timeframe: 'H1' });
+  assert.equal(out.instrument, 'GBPUSD');
+  assert.equal(out.timeframe, 'H1');
+  assert.equal(out.report.detected.instrument, 'EURUSD');
+});
+
+test('instrument and timeframe names are normalised', () => {
+  assert.equal(normalizeInstrument('EURUSDm'), 'EURUSD');
+  assert.equal(normalizeInstrument('XAU/USD'), 'XAUUSD');
+  assert.equal(normalizeInstrument('GOLD'), 'XAUUSD');
+  assert.equal(normalizeInstrument('unknown'), null);
+  assert.equal(normalizeTimeframe('15m'), 'M15');
+  assert.equal(normalizeTimeframe('4h'), 'H4');
+  assert.equal(normalizeTimeframe('240'), 'H4');
+  assert.equal(normalizeTimeframe('1D'), 'D1');
+  assert.equal(normalizeTimeframe('M5'), 'M5');
+  assert.equal(normalizeTimeframe('1M'), 'MN');
+  assert.equal(normalizeTimeframe('1m'), 'M1');
+});
+
+test('dashboard statistics are calculated correctly', () => {
+  const t = (pnl, i) => ({ pnl, entry_price: 1.1, stop_loss: 1.09, take_profit: 1.12, closed_at: new Date(2026, 0, i + 1).toISOString() });
+  const s = computeStats([100, -50, 200, -100].map(t));
+  assert.equal(s.totalTrades, 4);
+  assert.equal(s.wins, 2);
+  assert.equal(s.losses, 2);
+  assert.equal(s.winRate, 50);
+  assert.equal(s.netPnl, 150);
+  assert.equal(s.profitFactor, 2);
+  assert.equal(s.maxDrawdown, 100);
+  assert.equal(s.avgPlannedRR, 2);
+  assert.equal(computeStats([]).winRate, null);
+  assert.equal(computeStats([t(50, 0)]).profitFactor, null);
+});

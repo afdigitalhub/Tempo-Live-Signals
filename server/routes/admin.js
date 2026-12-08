@@ -1,0 +1,165 @@
+'use strict';
+
+const config = require('../config');
+const db = require('../db');
+const { bad, notFound, forbidden } = require('../lib/http');
+const { requireRole } = require('../lib/router');
+const { audit, UUID_RE, str } = require('../lib/common');
+const sessions = require('../lib/sessions');
+const { createResetToken } = require('./auth');
+
+const staff = requireRole('founder', 'admin');
+const founderOnly = requireRole('founder');
+
+// Admin views show account information only. Members' private journals, analyses and screenshots are never exposed here.
+function adminUser(u) {
+  return {
+    id: u.id, email: u.email, displayName: u.display_name, role: u.role, status: u.status, isVerified: u.is_verified,
+    createdAt: u.created_at, lastLoginAt: u.last_login_at, lockedUntil: u.locked_until,
+  };
+}
+
+async function loadTarget(id) {
+  if (!UUID_RE.test(id)) throw notFound('User not found.');
+  const u = await db.one('SELECT * FROM users WHERE id = $1', [id]);
+  if (!u) throw notFound('User not found.');
+  return u;
+}
+
+function register(router) {
+  router.get('/api/admin/overview', staff, async () => {
+    const t0 = Date.now();
+    const c = await db.one(`SELECT
+        (SELECT count(*) FROM users)::int AS users,
+        (SELECT count(*) FROM users WHERE created_at > now() - interval '7 days')::int AS users_7d,
+        (SELECT count(*) FROM users WHERE status = 'suspended')::int AS suspended,
+        (SELECT count(DISTINCT user_id) FROM sessions WHERE last_seen_at > now() - interval '24 hours')::int AS active_24h,
+        (SELECT count(*) FROM analyses)::int AS analyses,
+        (SELECT count(*) FROM analyses WHERE created_at > now() - interval '24 hours')::int AS analyses_24h,
+        (SELECT count(*) FROM journal_trades)::int AS trades,
+        (SELECT pg_database_size(current_database()))::bigint AS db_bytes`);
+    const dbMs = Date.now() - t0;
+    const analysisHealth = await db.one(`SELECT
+        count(*) FILTER (WHERE status = 'completed')::int AS completed,
+        count(*) FILTER (WHERE status = 'failed')::int AS failed,
+        count(*) FILTER (WHERE status = 'needs_clearer_image')::int AS unclear,
+        count(*) FILTER (WHERE status = 'processing')::int AS processing,
+        count(*) FILTER (WHERE decision = 'BUY')::int AS buy,
+        count(*) FILTER (WHERE decision = 'SELL')::int AS sell,
+        count(*) FILTER (WHERE decision = 'WAIT')::int AS wait,
+        round(avg(duration_ms) FILTER (WHERE status = 'completed'))::int AS avg_ms
+      FROM analyses WHERE created_at > now() - interval '7 days'`);
+    return {
+      counts: { users: c.users, newUsers7d: c.users_7d, suspended: c.suspended, active24h: c.active_24h, analyses: c.analyses, analyses24h: c.analyses_24h, journalTrades: c.trades },
+      analysis7d: analysisHealth,
+      health: {
+        version: config.version,
+        uptimeSeconds: Math.round(process.uptime()),
+        memoryMb: Math.round(process.memoryUsage().rss / 1048576),
+        database: { ok: true, latencyMs: dbMs, sizeMb: Math.round((c.db_bytes / 1048576) * 10) / 10 },
+        services: config.services(),
+      },
+    };
+  });
+
+  router.get('/api/admin/users', staff, async (ctx) => {
+    const q = (ctx.query.get('q') || '').trim().slice(0, 100);
+    const page = Math.max(1, Math.min(1000, Number(ctx.query.get('page')) || 1));
+    const size = 25;
+    const like = `%${q.replace(/[\\%_]/g, (m) => '\\' + m)}%`;
+    const rows = await db.many(
+      `SELECT *, count(*) OVER()::int AS total FROM users
+        WHERE ($1 = '' OR email ILIKE $2 OR display_name ILIKE $2)
+        ORDER BY (role = 'founder') DESC, created_at DESC LIMIT $3 OFFSET $4`,
+      [q, like, size, (page - 1) * size]
+    );
+    return { users: rows.map(adminUser), total: rows[0] ? rows[0].total : 0, page, pageSize: size };
+  });
+
+  router.post('/api/admin/users/:id/status', staff, async (ctx) => {
+    const body = await ctx.json();
+    if (!['active', 'suspended'].includes(body.status)) throw bad('Status must be active or suspended.');
+    const target = await loadTarget(ctx.params.id);
+    if (target.role === 'founder') throw forbidden('The founder account cannot be suspended.');
+    if (target.id === ctx.user.id) throw forbidden('You cannot change your own status.');
+    if (target.role === 'admin' && ctx.user.role !== 'founder') throw forbidden('Only the founder can manage admins.');
+    const u = await db.one('UPDATE users SET status = $2, updated_at = now() WHERE id = $1 RETURNING *', [target.id, body.status]);
+    if (body.status === 'suspended') await sessions.destroyUserSessions(target.id);
+    await audit(ctx, `admin.user_${body.status === 'active' ? 'reactivated' : 'suspended'}`, { targetType: 'user', targetId: target.id, details: { email: target.email } });
+    return { user: adminUser(u) };
+  });
+
+  router.post('/api/admin/users/:id/role', founderOnly, async (ctx) => {
+    const body = await ctx.json();
+    // The founder role can never be granted through the API.
+    if (!['user', 'admin'].includes(body.role)) throw bad('Role must be user or admin.');
+    const target = await loadTarget(ctx.params.id);
+    if (target.role === 'founder') throw forbidden('The founder role cannot be changed.');
+    const u = await db.one('UPDATE users SET role = $2, updated_at = now() WHERE id = $1 RETURNING *', [target.id, body.role]);
+    await audit(ctx, 'admin.role_changed', { targetType: 'user', targetId: target.id, details: { from: target.role, to: body.role } });
+    return { user: adminUser(u) };
+  });
+
+  router.post('/api/admin/users/:id/reset-link', staff, async (ctx) => {
+    const target = await loadTarget(ctx.params.id);
+    if (target.role === 'founder' && ctx.user.id !== target.id) throw forbidden();
+    if (target.role === 'admin' && ctx.user.role !== 'founder') throw forbidden('Only the founder can do this for an admin.');
+    const link = await createResetToken(target.id, ctx.user.id);
+    await audit(ctx, 'admin.reset_link_created', { targetType: 'user', targetId: target.id, details: { email: target.email } });
+    return { link, expiresInMinutes: 60 };
+  });
+
+  router.get('/api/admin/audit', staff, async (ctx) => {
+    const page = Math.max(1, Math.min(1000, Number(ctx.query.get('page')) || 1));
+    const size = 50;
+    const rows = await db.many(
+      `SELECT a.id, a.action, a.target_type, a.target_id, a.ip, a.details, a.created_at, u.email AS actor_email, u.display_name AS actor_name
+         FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id
+        ORDER BY a.created_at DESC LIMIT $1 OFFSET $2`,
+      [size, (page - 1) * size]
+    );
+    return {
+      entries: rows.map((r) => ({ id: r.id, action: r.action, targetType: r.target_type, targetId: r.target_id, ip: r.ip, details: r.details, at: r.created_at, actorEmail: r.actor_email, actorName: r.actor_name })),
+      page,
+      pageSize: size,
+    };
+  });
+
+  router.get('/api/admin/config', staff, async () => {
+    const rows = await db.many('SELECT key, value, updated_at FROM app_config ORDER BY key');
+    return { config: Object.fromEntries(rows.map((r) => [r.key, r.value])) };
+  });
+
+  router.put('/api/admin/config', founderOnly, async (ctx) => {
+    const body = await ctx.json();
+    const changes = {};
+    if ('registrations_open' in body) {
+      if (typeof body.registrations_open !== 'boolean') throw bad('registrations_open must be true or false.');
+      changes.registrations_open = body.registrations_open;
+    }
+    if ('daily_analysis_limit' in body) {
+      const n = Number(body.daily_analysis_limit);
+      if (!Number.isInteger(n) || n < 1 || n > 500) throw bad('Daily analysis limit must be a whole number from 1 to 500.');
+      changes.daily_analysis_limit = n;
+    }
+    if ('announcement' in body) {
+      const v = typeof body.announcement === 'string' ? str(body.announcement, 240) : null;
+      if (v === null) throw bad('Announcement must be 240 characters or fewer.');
+      changes.announcement = v;
+    }
+    const unknown = Object.keys(body).filter((k) => !(k in changes));
+    if (unknown.length) throw bad(`Unknown setting: ${unknown[0]}`);
+    for (const [k, v] of Object.entries(changes)) {
+      await db.query(
+        `INSERT INTO app_config (key, value, updated_by, updated_at) VALUES ($1, $2, $3, now())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+        [k, JSON.stringify(v), ctx.user.id]
+      );
+    }
+    await audit(ctx, 'admin.config_updated', { details: changes });
+    const rows = await db.many('SELECT key, value FROM app_config ORDER BY key');
+    return { config: Object.fromEntries(rows.map((r) => [r.key, r.value])) };
+  });
+}
+
+module.exports = { register };

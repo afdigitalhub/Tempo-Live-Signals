@@ -1,0 +1,198 @@
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const config = require('./config');
+const db = require('./db');
+const { Router } = require('./lib/router');
+const { HttpError, readBody, readJson, sendJson, parseCookies } = require('./lib/http');
+const { securityHeaders, clientIp, checkCsrf, limiter } = require('./lib/security');
+const sessions = require('./lib/sessions');
+
+const router = new Router();
+require('./routes/system').register(router);
+require('./routes/auth').register(router);
+require('./routes/profile').register(router);
+require('./routes/dashboard').register(router);
+require('./routes/analyses').register(router);
+require('./routes/admin').register(router);
+
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json',
+  '.json': 'application/json',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function log(entry) {
+  if (config.isTest) return;
+  console.log(JSON.stringify({ t: new Date().toISOString(), ...entry }));
+}
+
+function serveStatic(req, res, pathname) {
+  let rel = pathname === '/' ? '/index.html' : pathname;
+  let file = path.normalize(path.join(PUBLIC_DIR, rel));
+  if (!file.startsWith(PUBLIC_DIR + path.sep)) return false;
+  let stat;
+  try {
+    stat = fs.statSync(file);
+    if (!stat.isFile()) throw new Error('not a file');
+  } catch {
+    // App routes (no file extension) load the single-page app.
+    if (path.extname(rel)) return false;
+    file = path.join(PUBLIC_DIR, 'index.html');
+    stat = fs.statSync(file);
+  }
+  const etag = `"${stat.size.toString(16)}-${stat.mtimeMs.toString(16)}"`;
+  const headers = {
+    'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
+    ETag: etag,
+    'Cache-Control': file.includes(`${path.sep}icons${path.sep}`) ? 'public, max-age=86400' : 'no-cache',
+  };
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304, headers);
+    res.end();
+    return true;
+  }
+  headers['Content-Length'] = stat.size;
+  res.writeHead(200, headers);
+  if (req.method === 'HEAD') res.end();
+  else fs.createReadStream(file).pipe(res);
+  return true;
+}
+
+async function handleApi(req, res, url, ctxBase) {
+  const found = router.match(req.method, url.pathname);
+  if (!found) throw new HttpError(404, 'not_found', 'Not found.');
+  if (found.methodNotAllowed) throw new HttpError(405, 'method_not_allowed', 'Method not allowed.');
+
+  checkCsrf(req);
+  limiter.hit(`api:${ctxBase.ip}`, 600, 60 * 1000);
+
+  const cookies = parseCookies(req.headers.cookie);
+  const auth = await sessions.loadSession(cookies);
+  const ctx = {
+    ...ctxBase,
+    req,
+    res,
+    params: found.params,
+    query: url.searchParams,
+    user: auth ? auth.user : null,
+    sessionId: auth ? auth.sessionId : null,
+    status: 200,
+    headers: {},
+    file: null,
+    json: () => readJson(req, config.limits.jsonBytes),
+    raw: (limit) => readBody(req, limit),
+  };
+  if (ctx.user) limiter.hit(`user:${ctx.user.id}`, 600, 60 * 1000);
+
+  let body;
+  for (const handler of found.route.handlers) {
+    body = await handler(ctx);
+    if (body !== undefined || ctx.file) break;
+  }
+  ctxBase.userId = ctx.user ? ctx.user.id : null;
+  if (ctx.file) {
+    res.writeHead(200, {
+      'Content-Type': ctx.file.type,
+      'Content-Length': ctx.file.data.length,
+      'Cache-Control': 'private, max-age=300',
+      'Content-Disposition': 'inline',
+      ...ctx.headers,
+    });
+    res.end(ctx.file.data);
+    return 200;
+  }
+  sendJson(res, ctx.status, body === undefined ? { ok: true } : body, ctx.headers);
+  return ctx.status;
+}
+
+const server = http.createServer(async (req, res) => {
+  const started = Date.now();
+  const requestId = crypto.randomBytes(6).toString('hex');
+  const ctxBase = { ip: clientIp(req), requestId, userId: null };
+  securityHeaders(res);
+  res.setHeader('X-Request-Id', requestId);
+  let url;
+  try {
+    url = new URL(req.url, 'http://localhost');
+  } catch {
+    sendJson(res, 400, { error: { code: 'bad_request', message: 'Bad request.' } });
+    return;
+  }
+  let status = 200;
+  try {
+    if (url.pathname.startsWith('/api/')) {
+      status = await handleApi(req, res, url, ctxBase);
+    } else if (req.method === 'GET' || req.method === 'HEAD') {
+      if (!serveStatic(req, res, url.pathname)) {
+        status = 404;
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Not found');
+      }
+      return;
+    } else {
+      throw new HttpError(405, 'method_not_allowed', 'Method not allowed.');
+    }
+  } catch (err) {
+    if (err instanceof HttpError) {
+      status = err.status;
+      const headers = err.details && err.details.retryAfter ? { 'Retry-After': String(err.details.retryAfter) } : {};
+      sendJson(res, err.status, { error: { code: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) } }, headers);
+    } else {
+      status = 500;
+      console.error(JSON.stringify({ level: 'error', requestId, msg: err.message, stack: config.isProd ? undefined : err.stack }));
+      if (!res.headersSent) {
+        sendJson(res, 500, { error: { code: 'server_error', message: `Something went wrong on our side. Reference: ${requestId}` } });
+      } else {
+        res.end();
+      }
+    }
+  } finally {
+    if (url && url.pathname.startsWith('/api/')) {
+      log({ level: 'info', id: requestId, method: req.method, path: url.pathname, status, ms: Date.now() - started, user: ctxBase.userId });
+    }
+  }
+});
+
+server.requestTimeout = 60_000;
+server.headersTimeout = 20_000;
+
+function start() {
+  const problems = config.validate();
+  if (problems.length) {
+    console.error(JSON.stringify({ level: 'fatal', msg: 'Configuration problem', problems }));
+    process.exit(1);
+  }
+  require('./routes/analyses').recoverStale().catch((err) => console.error(JSON.stringify({ level: 'error', msg: 'recoverStale failed', error: err.message })));
+  return new Promise((resolve) => {
+    server.listen(config.port, () => {
+      log({ level: 'info', msg: 'TEMPOFX LIVE SIGNALS started', port: config.port, env: config.env, services: config.services() });
+      resolve(server);
+    });
+  });
+}
+
+async function shutdown(signal) {
+  log({ level: 'info', msg: 'shutting down', signal });
+  server.close();
+  await db.close();
+  process.exit(0);
+}
+
+if (require.main === module) {
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  start();
+}
+
+module.exports = { server, start };

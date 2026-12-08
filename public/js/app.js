@@ -1,0 +1,199 @@
+import { api } from './api.js';
+import { h, clear, icon, avatar, verifiedBadge, loading, errorBlock } from './ui.js';
+
+const NAV = [
+  { key: 'analyse', path: '/analyse', label: 'Screenshot analysis', short: 'Analyse', icon: 'analyse' },
+  { key: 'chart', path: '/chart', label: 'Live chart', short: 'Chart', icon: 'chart' },
+  { key: 'dashboard', path: '/dashboard', label: 'Dashboard', short: 'Dashboard', icon: 'dashboard' },
+  { key: 'journal', path: '/journal', label: 'Journal', short: 'Journal', icon: 'journal' },
+];
+
+const ROUTES = [
+  { re: /^\/analyse\/([0-9a-f-]{36})$/, page: 'analyse', nav: 'analyse', title: 'Screenshot analysis', params: ['id'] },
+  { re: /^\/analyse$/, page: 'analyse', nav: 'analyse', title: 'Screenshot analysis' },
+  { re: /^\/chart$/, page: 'chart', nav: 'chart', title: 'Live chart' },
+  { re: /^\/dashboard$/, page: 'dashboard', nav: 'dashboard', title: 'Dashboard' },
+  { re: /^\/journal$/, page: 'journal', nav: 'journal', title: 'Journal' },
+  { re: /^\/account$/, page: 'account', nav: 'account', title: 'Account' },
+  { re: /^\/admin$/, page: 'admin', nav: 'admin', title: 'Founder console', admin: true },
+];
+const PUBLIC = {
+  '/login': 'login',
+  '/register': 'register',
+  '/forgot-password': 'forgot',
+  '/reset-password': 'reset',
+};
+
+const state = { user: null, services: null, cleanup: null, renderId: 0 };
+const root = document.getElementById('app');
+
+export function navigate(path, { replace = false } = {}) {
+  if (replace) history.replaceState(null, '', path);
+  else history.pushState(null, '', path);
+  render();
+}
+
+function setUser(user) {
+  state.user = user;
+}
+
+api.onUnauthorized = () => {
+  if (state.user) {
+    state.user = null;
+    navigate('/login', { replace: true });
+  }
+};
+
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-link]');
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault();
+  navigate(a.getAttribute('href'));
+});
+window.addEventListener('popstate', () => render());
+
+async function loadPage(name) {
+  const mods = {
+    login: () => import('./pages/auth.js'),
+    register: () => import('./pages/auth.js'),
+    forgot: () => import('./pages/auth.js'),
+    reset: () => import('./pages/auth.js'),
+    analyse: () => import('./pages/analyse.js'),
+    dashboard: () => import('./pages/dashboard.js'),
+    chart: () => import('./pages/upcoming.js'),
+    journal: () => import('./pages/upcoming.js'),
+    account: () => import('./pages/account.js'),
+    admin: () => import('./pages/admin.js'),
+  };
+  return mods[name]();
+}
+
+function sidebar(active) {
+  const u = state.user;
+  return h('aside', { class: 'sidebar' },
+    h('a', { class: 'brand', href: '/analyse', 'data-link': true },
+      h('img', { src: '/icons/mark.svg', alt: '' }),
+      h('span', { class: 'brand-name' }, h('b', null, 'TEMPOFX'), h('small', null, 'Live signals'))),
+    h('nav', { class: 'nav-group', 'aria-label': 'Main' },
+      NAV.map((n) => h('a', { class: `nav-link ${active === n.key ? 'active' : ''}`, href: n.path, 'data-link': true, 'aria-current': active === n.key ? 'page' : null }, icon(n.icon), n.label))),
+    u.isAdmin
+      ? h('nav', { class: 'nav-group', 'aria-label': 'Founder' },
+          h('a', { class: `nav-link ${active === 'admin' ? 'active' : ''}`, href: '/admin', 'data-link': true }, icon('shield'), u.isFounder ? 'Founder console' : 'Admin console'))
+      : null,
+    h('div', { class: 'sidebar-foot' },
+      h('a', { class: 'me-chip', href: '/account', 'data-link': true },
+        avatar(u),
+        h('span', { class: 'who' }, h('b', null, u.displayName, u.isFounder && u.isVerified ? verifiedBadge() : null), h('small', null, u.isFounder ? 'Founder' : u.email)))));
+}
+
+function bottomNav(active) {
+  const item = (n) => h('a', { class: `bn-item ${active === n.key ? 'active' : ''}`, href: n.path, 'data-link': true }, icon(n.icon), n.short);
+  const byKey = Object.fromEntries(NAV.map((n) => [n.key, n]));
+  return h('nav', { class: 'bottomnav', 'aria-label': 'Main' },
+    item(byKey.dashboard),
+    item(byKey.chart),
+    h('a', { class: `bn-item bn-analyse ${active === 'analyse' ? 'active' : ''}`, href: '/analyse', 'data-link': true }, h('span', { class: 'fab' }, icon('analyse')), 'Analyse'),
+    item(byKey.journal),
+    item({ key: 'account', path: '/account', short: 'Account', icon: 'account' }));
+}
+
+function servicePill() {
+  const ai = state.services && state.services.ai;
+  if (!ai) return null;
+  return h('span', { class: 'status-pill', title: ai.configured ? 'Analysis engine connected' : 'Analysis engine not connected' },
+    h('span', { class: `dot ${ai.configured ? 'ok' : 'off'}` }),
+    h('span', { class: 'label' }, ai.configured ? 'Engine online' : 'Engine offline'));
+}
+
+async function render() {
+  const renderId = ++state.renderId;
+  if (state.cleanup) {
+    try { state.cleanup(); } catch { /* ignore */ }
+    state.cleanup = null;
+  }
+  let path = location.pathname.replace(/\/+$/, '') || '/';
+
+  if (state.user === null && !state.checked) {
+    try {
+      const r = await api.get('/api/auth/me');
+      state.user = r.user;
+    } catch {
+      state.user = null;
+    }
+    state.checked = true;
+  }
+
+  // Public screens
+  if (PUBLIC[path]) {
+    if (state.user && path !== '/reset-password') return navigate('/analyse', { replace: true });
+    const mod = await loadPage(PUBLIC[path]);
+    if (renderId !== state.renderId) return;
+    document.title = 'TEMPOFX LIVE SIGNALS';
+    clear(root);
+    state.cleanup = mod.render(root, { page: PUBLIC[path], navigate, setUser }) || null;
+    return;
+  }
+
+  if (!state.user) return navigate(`/login`, { replace: true });
+  if (path === '/') return navigate('/analyse', { replace: true });
+
+  let route = null;
+  let params = {};
+  for (const r of ROUTES) {
+    const m = r.re.exec(path);
+    if (m) {
+      route = r;
+      (r.params || []).forEach((k, i) => { params[k] = m[i + 1]; });
+      break;
+    }
+  }
+  if (!route || (route.admin && !state.user.isAdmin)) return navigate('/analyse', { replace: true });
+
+  if (!state.services) {
+    api.get('/api/status').then((r) => {
+      state.services = r.services;
+      const pill = document.querySelector('.topbar .status-slot');
+      if (pill) clear(pill, servicePill());
+    }).catch(() => {});
+  }
+
+  const content = h('div', { class: 'content' }, loading());
+  const shell = h('div', { class: 'shell' },
+    sidebar(route.nav),
+    h('div', { class: 'main' },
+      h('header', { class: 'topbar' },
+        h('a', { class: 'brand', href: '/analyse', 'data-link': true }, h('img', { src: '/icons/mark.svg', alt: 'TEMPOFX' }),
+          h('span', { class: 'brand-name' }, h('b', null, 'TEMPOFX'), h('small', null, 'Live signals'))),
+        h('span', { class: 'page-title' }, route.title),
+        h('span', { class: 'spacer' }),
+        h('span', { class: 'status-slot' }, servicePill())),
+      h('main', { id: 'main' }, content)),
+    bottomNav(route.nav));
+  clear(root, shell);
+  document.title = `${route.title} | TEMPOFX LIVE SIGNALS`;
+  window.scrollTo(0, 0);
+
+  try {
+    const mod = await loadPage(route.page);
+    if (renderId !== state.renderId) return;
+    clear(content);
+    state.cleanup = (await mod.render(content, {
+      page: route.page,
+      params,
+      user: state.user,
+      services: state.services,
+      navigate,
+      setUser: (u) => {
+        setUser(u);
+        const side = root.querySelector('.sidebar');
+        if (side) side.replaceWith(sidebar(route.nav));
+      },
+      isCurrent: () => renderId === state.renderId,
+    })) || null;
+  } catch (err) {
+    if (renderId !== state.renderId) return;
+    clear(content, errorBlock(err.message || 'This page could not be loaded.', () => render()));
+  }
+}
+
+render();

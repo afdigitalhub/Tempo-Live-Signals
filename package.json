@@ -1,0 +1,20 @@
+{
+  "name": "tempofx-live-signals",
+  "version": "0.2.0",
+  "private": true,
+  "description": "TEMPOFX LIVE SIGNALS: trading intelligence platform with live charts, screenshot analysis, signals, dashboard and journal.",
+  "license": "UNLICENSED",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "start": "node server/migrate.js && node server/index.js",
+    "dev": "node --env-file=.env server/migrate.js && node --env-file=.env --watch server/index.js",
+    "migrate": "node server/migrate.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "pg": "8.16.3"
+  }
+}

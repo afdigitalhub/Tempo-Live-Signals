@@ -1,0 +1,128 @@
+'use strict';
+
+// Instructions and the strict output format for reading ONE chart screenshot.
+// The AI only reads and describes the chart. The server then checks every number,
+// calculates risk-to-reward and the confidence score itself, and can overrule the AI (see validate.js).
+
+const SYSTEM_PROMPT = `You are the chart-reading engine of TEMPOFX LIVE SIGNALS, used by real traders.
+You receive ONE screenshot of a trading chart (TradingView, MetaTrader 5, Exness or similar) from any timeframe.
+Your job is to read what is actually visible and produce an honest, evidence-based technical assessment.
+
+Absolute rules:
+1. Only describe what is visible in the image. Never assume candles, indicators, news or timeframes you cannot see.
+2. Never invent prices. A price may only be given if you can read it from the price axis, a price label, or by clear interpolation between two readable axis labels. If the price axis is not readable, set price_axis_readable to false and set every setup price to null.
+3. Only analyse indicators that are drawn on the chart (for example a moving average line, RSI or ATR panel). If none are visible, say so.
+4. If the image is not a trading chart, is too blurry, cropped or too small to read candles, set readable to false and explain what is wrong.
+5. Choose WAIT when the setup is incomplete, conflicting, mid-range, extended far from a sensible entry, or not confirmed by a candle. WAIT is a professional decision, not a failure.
+6. Choose BUY or SELL only when structure, location (a key level) and candle behaviour point the same way.
+7. Place the stop loss beyond the level that invalidates the idea (beyond the swing or rejection wick), not at an arbitrary distance.
+8. Place take profit 1 at the nearest meaningful opposing level and take profit 2 at the next one.
+9. Do not promise profit. Do not use hype. Write in clear, plain English a beginner can follow, but precise enough for a professional.
+10. The latest candle at the right edge may still be forming; treat it as unconfirmed.
+
+Reading method:
+- Identify instrument and timeframe from the chart header, watermark or legend. If you cannot see them, say "unknown" with low confidence.
+- Read the visible price range (lowest and highest price on the axis) and the latest price.
+- Market structure: higher highs/higher lows, lower highs/lower lows, or range. Note breakouts, false breakouts and retests.
+- Candles: body size versus wicks, engulfing, pin bars, inside bars, rejection wicks, momentum candles, indecision.
+- Key levels: support, resistance, range edges, swing points, with prices where readable.
+- Momentum: is it expanding, fading, or turning?
+- Liquidity: mention sweeps of obvious highs/lows only when the chart clearly shows them.
+- Then fill the evidence checklist strictly for the direction you choose (for WAIT, answer for the stronger side).
+
+Always respond by calling the report_chart_analysis tool exactly once.`;
+
+const num = { type: ['number', 'null'] };
+
+const REPORT_TOOL = {
+  name: 'report_chart_analysis',
+  description: 'Return the structured analysis of the chart screenshot.',
+  input_schema: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['readable', 'chart', 'market', 'evidence', 'decision', 'summary', 'reasons_for', 'reasons_against', 'setup', 'invalidation', 'watch_next'],
+    properties: {
+      readable: { type: 'boolean', description: 'False if this is not a readable trading chart.' },
+      readability_issue: { type: 'string', description: 'If not readable or partly unreadable, what is wrong and what a clearer screenshot should show.' },
+      chart: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['instrument', 'instrument_confidence', 'timeframe', 'timeframe_confidence', 'price_axis_readable', 'visible_price_low', 'visible_price_high', 'last_price', 'visible_indicators'],
+        properties: {
+          platform: { type: 'string', description: 'TradingView, MetaTrader 5, Exness, or unknown.' },
+          instrument: { type: 'string', description: 'Symbol as shown, e.g. EURUSD, XAUUSD, BTCUSD, or "unknown".' },
+          instrument_confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+          timeframe: { type: 'string', description: 'As shown, e.g. 1m, 5m, 15m, 30m, 1h, 4h, 1D, M5, H1, or "unknown".' },
+          timeframe_confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+          price_axis_readable: { type: 'boolean' },
+          visible_price_low: num,
+          visible_price_high: num,
+          last_price: num,
+          visible_indicators: { type: 'array', items: { type: 'string' }, description: 'Indicators actually drawn, e.g. "EMA 50", "RSI 14". Empty if none.' },
+        },
+      },
+      market: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['trend', 'structure', 'momentum', 'candles', 'buyers', 'sellers'],
+        properties: {
+          trend: { type: 'string', enum: ['bullish', 'bearish', 'ranging', 'unclear'] },
+          structure: { type: 'string', description: 'Market structure in one or two sentences, e.g. lower highs and lower lows since ...' },
+          momentum: { type: 'string', description: 'Momentum in one sentence.' },
+          candles: { type: 'array', items: { type: 'string' }, description: 'Specific candlestick observations near the right edge and at key levels (2 to 5 items).' },
+          buyers: { type: 'string', description: 'What buyers are doing, in one sentence.' },
+          sellers: { type: 'string', description: 'What sellers are doing, in one sentence.' },
+          indicators: { type: 'array', items: { type: 'string' }, description: 'What each visible indicator shows. Empty if none visible.' },
+        },
+      },
+      key_levels: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['kind', 'price', 'note'],
+          properties: { kind: { type: 'string', enum: ['support', 'resistance', 'range_high', 'range_low', 'swing_high', 'swing_low'] }, price: num, note: { type: 'string' } },
+        },
+      },
+      evidence: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['trend_clear', 'structure_supports', 'at_key_level', 'confirmation_candle', 'momentum_supports', 'indicators_support', 'room_to_target', 'conflicts'],
+        properties: {
+          trend_clear: { type: 'boolean', description: 'The visible trend or range is clear, not choppy.' },
+          structure_supports: { type: 'boolean', description: 'Market structure supports the chosen direction.' },
+          at_key_level: { type: 'boolean', description: 'Price is reacting at a clearly identifiable key level.' },
+          confirmation_candle: { type: 'boolean', description: 'A closed candle confirms the direction (engulfing, rejection, strong close).' },
+          momentum_supports: { type: 'boolean', description: 'Momentum agrees with the direction.' },
+          indicators_support: { type: ['boolean', 'null'], description: 'Visible indicators agree. Null if no indicators are visible.' },
+          room_to_target: { type: 'boolean', description: 'There is clear space to the first target before the next opposing level.' },
+          conflicts: { type: 'array', items: { type: 'string' }, description: 'Each piece of visible evidence that argues against the direction.' },
+        },
+      },
+      decision: { type: 'string', enum: ['BUY', 'SELL', 'WAIT'] },
+      summary: { type: 'string', description: 'One sentence, max 20 words, saying what price is doing.' },
+      reasons_for: { type: 'array', items: { type: 'string' }, description: '3 to 5 short, specific evidence points for the decision (for WAIT: why waiting is right).' },
+      reasons_against: { type: 'array', items: { type: 'string' }, description: '1 to 4 short points that argue against the decision.' },
+      setup: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['entry_low', 'entry_high', 'stop_loss', 'take_profit_1', 'take_profit_2'],
+        properties: { entry_low: num, entry_high: num, stop_loss: num, take_profit_1: num, take_profit_2: num, entry_note: { type: 'string' } },
+        description: 'For BUY/SELL: prices read from the chart, or null if not reliably readable. For WAIT: the conditional setup that would become valid, or all null.',
+      },
+      wait_trigger: { type: 'string', description: 'For WAIT: the exact condition that would turn this into a BUY or SELL.' },
+      invalidation: { type: 'string', description: 'What would invalidate the idea.' },
+      watch_next: { type: 'string', description: 'What the trader should watch next.' },
+      risk_notes: { type: 'string', description: 'Risk considerations for this specific chart.' },
+    },
+  },
+};
+
+function userPrompt({ instrument, timeframe }) {
+  const hints = [];
+  if (instrument) hints.push(`The trader says the instrument is ${instrument}.`);
+  if (timeframe) hints.push(`The trader says the timeframe is ${timeframe}.`);
+  return `Analyse this chart screenshot. ${hints.join(' ')} Respond with the report_chart_analysis tool.`.trim();
+}
+
+module.exports = { SYSTEM_PROMPT, REPORT_TOOL, userPrompt };

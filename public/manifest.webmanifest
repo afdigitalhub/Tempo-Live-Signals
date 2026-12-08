@@ -1,0 +1,12 @@
+{
+  "name": "TEMPOFX LIVE SIGNALS",
+  "short_name": "TEMPOFX",
+  "description": "Live charts, chart screenshot analysis, trading signals, dashboard and journal.",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#070D1A",
+  "theme_color": "#070D1A",
+  "icons": [
+    { "src": "/icons/mark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

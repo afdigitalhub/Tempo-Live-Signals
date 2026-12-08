@@ -1,0 +1,253 @@
+'use strict';
+
+// Rule-based validation. The AI reads the chart; this file decides what is safe to publish.
+// It recalculates risk-to-reward, computes the confidence score, checks every price,
+// and downgrades BUY/SELL to WAIT whenever the evidence or the numbers do not hold up.
+
+const TRADE_THRESHOLD = 60; // minimum confidence for BUY or SELL
+const MIN_RR_TP1 = 1.0; // reward to TP1 must at least match the risk
+
+// What the confidence score measures: the weighted share of our evidence checklist that
+// the chart meets for the chosen direction, minus penalties for conflicts and uncertainty.
+const WEIGHTS = {
+  structure_supports: 20,
+  at_key_level: 18,
+  confirmation_candle: 18,
+  trend_clear: 12,
+  momentum_supports: 12,
+  room_to_target: 10,
+  indicators_support: 10, // skipped (not counted) when no indicator is visible
+};
+const CHECK_LABELS = {
+  structure_supports: 'Market structure supports the direction',
+  at_key_level: 'Price is reacting at a key level',
+  confirmation_candle: 'A closed candle confirms the move',
+  trend_clear: 'Trend or range is clear',
+  momentum_supports: 'Momentum agrees',
+  room_to_target: 'Clear room to the first target',
+  indicators_support: 'Visible indicators agree',
+};
+
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+
+function normalizeInstrument(raw) {
+  if (typeof raw !== 'string') return null;
+  let s = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!s || s === 'UNKNOWN') return null;
+  const aliases = { GOLD: 'XAUUSD', SILVER: 'XAGUSD', BITCOIN: 'BTCUSD', US30: 'US30', NAS100: 'NAS100', USTEC: 'NAS100' };
+  if (aliases[s]) return aliases[s];
+  const broker = s.match(/^([A-Z]{6})(M|C|Z|PRO|ECN|RAW)$/); // e.g. Exness EURUSDm
+  if (broker) s = broker[1];
+  return s.length >= 3 && s.length <= 12 ? s : null;
+}
+
+function normalizeTimeframe(raw) {
+  if (typeof raw !== 'string') return null;
+  const t = raw.trim();
+  if (!t || /^unknown$/i.test(t)) return null;
+  if (/^(1M|MN1?|1MO)$/.test(t) || /^month/i.test(t)) return 'MN';
+  let m;
+  if ((m = t.match(/^(\d{1,3})\s*(m|min|mins|minutes?)$/))) return `M${Number(m[1])}`;
+  if ((m = t.match(/^(\d{1,2})\s*(h|hr|hours?)$/i))) return `H${Number(m[1])}`;
+  if ((m = t.match(/^(\d)?\s*(d|day|days|daily)$/i))) return `D${m[1] ? Number(m[1]) : 1}`;
+  if ((m = t.match(/^(\d)?\s*(w|week|weekly)$/i))) return `W${m[1] ? Number(m[1]) : 1}`;
+  if ((m = t.match(/^([MHDW])(\d{1,3})$/i))) return `${m[1].toUpperCase()}${Number(m[2])}`;
+  if ((m = t.match(/^(\d{1,4})$/))) {
+    // TradingView style: bare number = minutes
+    const n = Number(m[1]);
+    if (n < 60) return `M${n}`;
+    if (n % 60 === 0 && n < 1440) return `H${n / 60}`;
+    if (n === 1440) return 'D1';
+  }
+  return t.toUpperCase().slice(0, 8);
+}
+
+function decimalsOf(n) {
+  const s = String(n);
+  const i = s.indexOf('.');
+  return i < 0 ? 0 : s.length - i - 1;
+}
+
+function scoreEvidence(ev, ctx) {
+  let earned = 0;
+  let possible = 0;
+  const checks = [];
+  for (const [key, w] of Object.entries(WEIGHTS)) {
+    const v = ev ? ev[key] : undefined;
+    if (key === 'indicators_support' && (v === null || v === undefined)) {
+      checks.push({ key, label: CHECK_LABELS[key], result: 'not_visible' });
+      continue;
+    }
+    possible += w;
+    if (v === true) earned += w;
+    checks.push({ key, label: CHECK_LABELS[key], result: v === true ? 'met' : 'not_met', weight: w });
+  }
+  const base = possible ? (earned / possible) * 100 : 0;
+  const penalties = [];
+  const conflicts = Array.isArray(ev && ev.conflicts) ? ev.conflicts.filter((c) => typeof c === 'string' && c.trim()) : [];
+  if (conflicts.length) penalties.push({ reason: `${conflicts.length} conflicting signal${conflicts.length > 1 ? 's' : ''} on the chart`, points: -Math.min(16, conflicts.length * 4) });
+  if (ctx.instrumentLow) penalties.push({ reason: 'Instrument could not be identified with certainty', points: -5 });
+  if (ctx.timeframeLow) penalties.push({ reason: 'Timeframe could not be identified with certainty', points: -5 });
+  if (isNum(ctx.rr1) && ctx.rr1 < 1.5) penalties.push({ reason: 'Reward to the first target is less than 1.5 times the risk', points: -8 });
+  const score = Math.round(clamp(base + penalties.reduce((a, p) => a + p.points, 0), 0, 95));
+  return { score, base: Math.round(base), checks, penalties, conflicts };
+}
+
+function checkSetup(decision, s, chart) {
+  // Returns { setup, problems[] }. Problems mean the numbers cannot be trusted for a trade.
+  const problems = [];
+  let { entry_low: el, entry_high: eh, stop_loss: sl, take_profit_1: tp1, take_profit_2: tp2 } = s || {};
+  [el, eh, sl, tp1, tp2] = [el, eh, sl, tp1, tp2].map((v) => (isNum(v) && v > 0 ? v : null));
+
+  if (!chart.price_axis_readable) {
+    return { setup: null, problems: ['The price scale could not be read reliably, so no prices are given.'] };
+  }
+  if (el === null) el = eh;
+  if (eh === null) eh = el;
+  if (el !== null && el > eh) [el, eh] = [eh, el];
+
+  const lo = chart.visible_price_low;
+  const hi = chart.visible_price_high;
+  if (isNum(lo) && isNum(hi) && hi > lo) {
+    const pad = (hi - lo) * 0.5;
+    const outside = [['Entry', el], ['Stop loss', sl], ['Take profit 1', tp1], ['Take profit 2', tp2]].filter(([, v]) => v !== null && (v < lo - pad || v > hi + pad));
+    if (outside.length) problems.push(`${outside.map((o) => o[0]).join(', ')} fall outside the prices visible on the chart.`);
+  }
+
+  if (decision === 'BUY' || decision === 'SELL') {
+    if (el === null || sl === null || tp1 === null) {
+      problems.push('Entry, stop loss and first target could not all be read from the chart.');
+    } else if (decision === 'BUY') {
+      if (!(sl < el && eh < tp1)) problems.push('For a buy, the stop loss must be below the entry and the target above it.');
+      if (tp2 !== null && tp2 <= tp1) tp2 = null;
+    } else {
+      if (!(sl > eh && el > tp1)) problems.push('For a sell, the stop loss must be above the entry and the target below it.');
+      if (tp2 !== null && tp2 >= tp1) tp2 = null;
+    }
+  }
+
+  const all = [el, eh, sl, tp1, tp2].filter((v) => v !== null);
+  if (!all.length) return { setup: null, problems };
+  return { setup: { entryLow: el, entryHigh: eh, stopLoss: sl, takeProfit1: tp1, takeProfit2: tp2 }, problems };
+}
+
+function riskReward(setup) {
+  if (!setup || setup.entryLow === null || setup.stopLoss === null) return { rr1: null, rr2: null };
+  const entry = (setup.entryLow + setup.entryHigh) / 2;
+  const risk = Math.abs(entry - setup.stopLoss);
+  if (!(risk > 0)) return { rr1: null, rr2: null };
+  const r = (tp) => (tp === null ? null : Math.round((Math.abs(tp - entry) / risk) * 100) / 100);
+  return { rr1: r(setup.takeProfit1), rr2: r(setup.takeProfit2) };
+}
+
+const cleanList = (a, n) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()).slice(0, n) : []);
+const cleanText = (v) => (typeof v === 'string' ? v.trim() : '');
+
+// Turns the AI reading into the final, safe report.
+function buildReport(raw, hints = {}) {
+  if (!raw || typeof raw !== 'object') throw new Error('Empty analysis result');
+  const chart = raw.chart || {};
+
+  const detectedInstrument = normalizeInstrument(chart.instrument);
+  const detectedTimeframe = normalizeTimeframe(chart.timeframe);
+  const instrument = hints.instrument || detectedInstrument;
+  const timeframe = hints.timeframe || detectedTimeframe;
+
+  if (raw.readable === false) {
+    return {
+      status: 'needs_clearer_image',
+      instrument, timeframe,
+      report: {
+        readabilityIssue: cleanText(raw.readability_issue) || 'The screenshot could not be read as a trading chart.',
+        instrument, timeframe,
+      },
+    };
+  }
+
+  let decision = ['BUY', 'SELL', 'WAIT'].includes(raw.decision) ? raw.decision : 'WAIT';
+  const aiDecision = decision;
+  const downgrades = [];
+
+  const { setup, problems } = checkSetup(decision, raw.setup, chart);
+  const { rr1, rr2 } = riskReward(setup);
+
+  const evidence = scoreEvidence(raw.evidence, {
+    instrumentLow: !hints.instrument && chart.instrument_confidence === 'low',
+    timeframeLow: !hints.timeframe && chart.timeframe_confidence === 'low',
+    rr1: decision === 'WAIT' ? null : rr1,
+  });
+
+  if (decision !== 'WAIT') {
+    if (problems.length) downgrades.push(...problems);
+    if (isNum(rr1) && rr1 < MIN_RR_TP1) downgrades.push(`The first target pays only ${rr1} times the risk, which does not justify the trade.`);
+    if (evidence.score < TRADE_THRESHOLD) downgrades.push(`Confidence is ${evidence.score}, below the ${TRADE_THRESHOLD} needed for a trade.`);
+    const ev = raw.evidence || {};
+    if (!ev.structure_supports) downgrades.push('Market structure does not support the direction.');
+    if (!ev.at_key_level && !ev.confirmation_candle) downgrades.push('There is no key-level reaction or confirming candle yet.');
+    if (downgrades.length) decision = 'WAIT';
+  }
+
+  const precision = Math.min(5, Math.max(0, ...[chart.last_price, chart.visible_price_low, chart.visible_price_high, ...Object.values(raw.setup || {})].filter(isNum).map(decimalsOf)));
+
+  return {
+    status: 'completed',
+    instrument,
+    timeframe,
+    decision,
+    confidence: evidence.score,
+    report: {
+      decision,
+      aiDecision,
+      downgradedToWait: decision !== aiDecision,
+      downgradeReasons: decision !== aiDecision ? downgrades : [],
+      instrument,
+      timeframe,
+      detected: {
+        instrument: detectedInstrument,
+        instrumentConfidence: chart.instrument_confidence || 'low',
+        timeframe: detectedTimeframe,
+        timeframeConfidence: chart.timeframe_confidence || 'low',
+        platform: cleanText(chart.platform) || null,
+      },
+      confidence: {
+        score: evidence.score,
+        tradeThreshold: TRADE_THRESHOLD,
+        checks: evidence.checks,
+        penalties: evidence.penalties,
+        meaning: 'How much of the TEMPOFX evidence checklist this chart meets for the chosen direction. It is not a probability of winning.',
+        calibration: 'Not yet calibrated against recorded trade outcomes. Calibration will be published once enough analysed setups have known results.',
+      },
+      priceAxisReadable: Boolean(chart.price_axis_readable),
+      lastPrice: chart.price_axis_readable && isNum(chart.last_price) ? chart.last_price : null,
+      precision,
+      setup,
+      setupIsConditional: decision === 'WAIT' && Boolean(setup),
+      riskReward: { tp1: rr1, tp2: rr2 },
+      priceNotes: decision === 'WAIT' ? problems : [],
+      summary: cleanText(raw.summary),
+      reasonsFor: cleanList(raw.reasons_for, 6),
+      reasonsAgainst: cleanList(raw.reasons_against, 5).concat(evidence.conflicts.filter((c) => !cleanList(raw.reasons_against, 5).includes(c))).slice(0, 6),
+      market: {
+        trend: (raw.market && raw.market.trend) || 'unclear',
+        structure: cleanText(raw.market && raw.market.structure),
+        momentum: cleanText(raw.market && raw.market.momentum),
+        candles: cleanList(raw.market && raw.market.candles, 6),
+        buyers: cleanText(raw.market && raw.market.buyers),
+        sellers: cleanText(raw.market && raw.market.sellers),
+        indicators: cleanList(raw.market && raw.market.indicators, 6),
+      },
+      visibleIndicators: cleanList(chart.visible_indicators, 8),
+      keyLevels: Array.isArray(raw.key_levels)
+        ? raw.key_levels.filter((k) => k && typeof k.note === 'string').slice(0, 8).map((k) => ({ kind: k.kind, price: chart.price_axis_readable && isNum(k.price) ? k.price : null, note: k.note.trim() }))
+        : [],
+      waitTrigger: cleanText(raw.wait_trigger),
+      invalidation: cleanText(raw.invalidation),
+      watchNext: cleanText(raw.watch_next),
+      riskNotes: cleanText(raw.risk_notes),
+      singleTimeframeNote: 'This report reads one screenshot. A higher-timeframe chart can confirm or contradict it.',
+    },
+  };
+}
+
+module.exports = { buildReport, normalizeInstrument, normalizeTimeframe, scoreEvidence, TRADE_THRESHOLD };
