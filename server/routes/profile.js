@@ -33,11 +33,39 @@ function register(router) {
   // Keeps the member's online status fresh while the app is open (the session check updates it).
   router.get('/api/presence', requireUser, async () => ({ ok: true }));
 
-  // How a member gets the blue check: price and the founder's WhatsApp, set in the Command Centre.
-  router.get('/api/verification', requireUser, async () => {
-    const rows = await db.many("SELECT key, value FROM app_config WHERE key IN ('verification_whatsapp', 'verification_price', 'verification_currency')");
+  // In-app verification: price, where to pay, and the member's latest request.
+  async function verificationInfo(userId) {
+    const rows = await db.many("SELECT key, value FROM app_config WHERE key IN ('verification_price', 'verification_currency', 'verification_pay_number', 'verification_pay_name')");
     const c = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-    return { price: c.verification_price ?? 120, currency: c.verification_currency || 'GHS', whatsapp: c.verification_whatsapp || '' };
+    const last = await db.one('SELECT id, status, payment_ref, note, created_at, decided_at FROM verification_requests WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1', [userId]);
+    return {
+      price: c.verification_price ?? 120,
+      currency: c.verification_currency || 'GHS',
+      payTo: { number: c.verification_pay_number || '', name: c.verification_pay_name || '' },
+      request: last ? { id: last.id, status: last.status, paymentRef: last.payment_ref, note: last.note, createdAt: last.created_at, decidedAt: last.decided_at } : null,
+    };
+  }
+  router.get('/api/verification', requireUser, async (ctx) => verificationInfo(ctx.user.id));
+
+  router.post('/api/verification/request', requireUser, async (ctx) => {
+    if (ctx.user.is_verified) throw bad('Your account is already verified.');
+    const body = await ctx.json();
+    const paymentRef = str(body.paymentRef, 60);
+    const payerName = str(body.payerName, 60);
+    const errors = {};
+    if (!paymentRef || paymentRef.length < 4) errors.paymentRef = 'Enter the transaction ID from your payment message.';
+    if (!payerName || payerName.length < 2) errors.payerName = 'Enter the name the payment was sent from.';
+    if (Object.keys(errors).length) throw bad('Please check the highlighted fields.', { fields: errors });
+    const info = await verificationInfo(ctx.user.id);
+    if (!info.payTo.number) throw bad('Verification is not open yet. Please check again soon.');
+    const pending = await db.one("SELECT id FROM verification_requests WHERE user_id = $1 AND status = 'pending'", [ctx.user.id]);
+    if (pending) throw bad('Your request is already being reviewed.');
+    await db.query(
+      'INSERT INTO verification_requests (user_id, payment_ref, payer_name, amount, currency) VALUES ($1, $2, $3, $4, $5)',
+      [ctx.user.id, paymentRef, payerName, info.price, info.currency]
+    );
+    await audit(ctx, 'verification.requested', { details: { paymentRef } });
+    return verificationInfo(ctx.user.id);
   });
 
   router.get('/api/profile', requireUser, async (ctx) => ({ user: publicUser(ctx.user), options: { currencies: CURRENCIES, experience: EXPERIENCE } }));

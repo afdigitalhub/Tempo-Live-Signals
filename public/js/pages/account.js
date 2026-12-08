@@ -153,24 +153,56 @@ export async function render(root, ctx) {
     h('div', { class: 'panel-head' }, h('h2', null, 'Recent account activity')),
     h('div', { class: 'rows' }, activity.activity.map((a) => h('div', { class: 'row' }, h('span', { class: 'grow' }, ACTIVITY_LABELS[a.action] || a.action), h('span', { class: 'meta' }, timeAgo(a.at))))));
 
-  // Blue check: members pay the founder, then the founder verifies them in the Command Centre.
+  // Blue check, done inside TEMPOFX: pay, submit the payment reference, the founder approves.
   let verifyCard = null;
   if (!user.isVerified && !user.isFounder) {
+    const body = h('div', { class: 'verify-body' }, loading(''));
     verifyCard = h('section', { class: 'panel panel-pad verify-card span-12' },
-      h('div', { class: 'verify-art' }, verifiedBadge()),
-      h('div', { class: 'grow' },
-        h('h2', null, 'Get the blue check'),
-        h('p', { class: 'muted' }, 'A verified badge shows other traders you are a real, trusted member of TEMPOFX.')),
-      h('div', { class: 'verify-cta' }, loading('')));
-    api.get('/api/verification').then((v) => {
-      const cta = verifyCard.querySelector('.verify-cta');
-      const msg = `Hello TEMPOFX, I want to get verified. My account email is ${user.email}.`;
-      clear(cta,
-        h('b', { class: 'verify-price' }, new Intl.NumberFormat('en', { style: 'currency', currency: v.currency || 'GHS', currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0 }).format(v.price)),
-        v.whatsapp
-          ? h('a', { class: 'btn btn-primary', href: `https://wa.me/${v.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`, target: '_blank', rel: 'noopener' }, 'Get verified on WhatsApp')
-          : h('span', { class: 'muted' }, 'Message the TEMPOFX founder to get verified.'));
-    }).catch(() => { verifyCard.querySelector('.verify-cta').remove(); });
+      h('div', { class: 'verify-top' },
+        h('div', { class: 'verify-art' }, verifiedBadge()),
+        h('div', { class: 'grow' },
+          h('h2', null, 'Get the blue check'),
+          h('p', { class: 'muted' }, 'A verified badge shows other traders you are a real, trusted member of TEMPOFX.')),
+        h('b', { class: 'verify-price' })),
+      body);
+    const money = (v) => new Intl.NumberFormat('en', { style: 'currency', currency: v.currency || 'GHS', currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0 }).format(v.price);
+    const draw = (v) => {
+      verifyCard.querySelector('.verify-price').textContent = money(v);
+      const r = v.request;
+      if (r && r.status === 'pending') {
+        return clear(body, h('div', { class: 'verify-status pending' },
+          h('span', { class: 'spin-dot' }),
+          h('div', null, h('b', null, 'Your request is being reviewed'),
+            h('p', null, `Payment reference ${r.paymentRef}, sent ${timeAgo(r.createdAt)}. Your blue check appears here as soon as the payment is confirmed.`))));
+      }
+      if (!v.payTo.number) return clear(body, h('p', { class: 'muted' }, 'Verification opens soon. Check back here.'));
+      const payer = h('input', { class: 'input', maxlength: 60, autocomplete: 'name', placeholder: 'Name on the account you paid from' });
+      const ref = h('input', { class: 'input', maxlength: 60, autocapitalize: 'characters', placeholder: 'For example 54123456789' });
+      const ff = { payerName: field('Paid by', payer), paymentRef: field('Transaction ID', ref, 'You find it in the payment confirmation message.') };
+      const submit = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Submit for verification');
+      const form = h('form', { class: 'form', novalidate: true }, ff.payerName, ff.paymentRef, submit);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        submit.disabled = true;
+        showFieldErrors(ff, null);
+        try {
+          draw(await api.post('/api/verification/request', { payerName: payer.value, paymentRef: ref.value }));
+          toast('Submitted. You will be verified once the payment is confirmed.', 'ok');
+        } catch (err) {
+          showFieldErrors(ff, err);
+          toast(err.message, 'error');
+          submit.disabled = false;
+        }
+      });
+      clear(body,
+        r && r.status === 'declined' ? h('div', { class: 'alert alert-error' }, h('b', null, 'Your last request was not approved. '), r.note || 'The payment could not be confirmed. Please check the details and try again.') : null,
+        h('ol', { class: 'verify-steps' },
+          h('li', null, h('b', null, `Send ${money(v)} `), 'by mobile money to ', h('b', null, v.payTo.number), v.payTo.name ? ` (${v.payTo.name})` : '', '.'),
+          h('li', null, 'Enter the name you paid from and the transaction ID below.'),
+          h('li', null, 'Your blue check appears once the payment is confirmed.')),
+        form);
+    };
+    api.get('/api/verification').then(draw).catch(() => verifyCard.remove());
   }
 
   clear(root,

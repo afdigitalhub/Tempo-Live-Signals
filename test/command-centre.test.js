@@ -61,14 +61,53 @@ test('only the founder can give or remove the blue check', async () => {
   assert.ok(log.includes('admin.user_verified') && log.includes('admin.user_unverified'), 'verification is recorded in the audit log');
 });
 
-test('members see the verification price in the founder\'s currency and WhatsApp link', async () => {
-  assert.deepEqual((await member.get('/api/verification')).data, { price: 120, currency: 'GHS', whatsapp: '' });
-  assert.equal((await founder.put('/api/admin/config', { verification_whatsapp: 'call me' })).status, 400);
+test('verification happens inside the app: pay, submit, founder approves or declines', async () => {
+  // Closed until the founder sets where payments go.
+  const start = (await member.get('/api/verification')).data;
+  assert.deepEqual({ price: start.price, currency: start.currency, payTo: start.payTo, request: start.request }, { price: 120, currency: 'GHS', payTo: { number: '', name: '' }, request: null });
+  assert.equal((await member.post('/api/verification/request', { payerName: 'Ama Mensah', paymentRef: '54123456789' })).status, 400);
+
+  assert.equal((await founder.put('/api/admin/config', { verification_pay_number: 'call me' })).status, 400);
   assert.equal((await founder.put('/api/admin/config', { verification_currency: 'BTC' })).status, 400);
   assert.equal((await member.put('/api/admin/config', { verification_price: 1 })).status, 403);
-  const r = await founder.put('/api/admin/config', { verification_whatsapp: '+233 24 123 4567', verification_price: 10, verification_currency: 'USD' });
-  assert.equal(r.status, 200);
-  assert.deepEqual((await member.get('/api/verification')).data, { price: 10, currency: 'USD', whatsapp: '+233241234567' });
+  assert.equal((await founder.put('/api/admin/config', { verification_pay_number: '024 123 4567', verification_pay_name: 'TEMPOFX Ltd' })).status, 200);
+  assert.deepEqual((await member.get('/api/verification')).data.payTo, { number: '0241234567', name: 'TEMPOFX Ltd' });
+
+  const missing = await member.post('/api/verification/request', { payerName: '', paymentRef: '' });
+  assert.equal(missing.status, 400);
+  assert.ok(missing.data.error.details.fields.paymentRef && missing.data.error.details.fields.payerName);
+
+  const sent = await member.post('/api/verification/request', { payerName: 'Ama Mensah', paymentRef: '54123456789' });
+  assert.equal(sent.status, 200);
+  assert.equal(sent.data.request.status, 'pending');
+  assert.equal((await member.post('/api/verification/request', { payerName: 'Ama Mensah', paymentRef: '54123456789' })).status, 400, 'one request at a time');
+  assert.equal((await member.get('/api/admin/verification-requests')).status, 403, 'members cannot see requests');
+  assert.equal((await founder.get('/api/admin/overview')).data.counts.pendingVerifications, 1);
+
+  const list = (await founder.get('/api/admin/verification-requests')).data.requests;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].paymentRef, '54123456789');
+  assert.equal(list[0].user.email, 'ama@test.dev');
+  assert.equal(list[0].amount, 120);
+
+  // Decline first: the member sees why and can send again.
+  assert.equal((await founder.post(`/api/admin/verification-requests/${list[0].id}`, { decision: 'decline', note: 'Payment not found.' })).status, 200);
+  const declined = (await member.get('/api/verification')).data.request;
+  assert.equal(declined.status, 'declined');
+  assert.equal(declined.note, 'Payment not found.');
+  assert.equal((await founder.post(`/api/admin/verification-requests/${list[0].id}`, { decision: 'approve' })).status, 404, 'a handled request cannot be handled again');
+
+  await member.post('/api/verification/request', { payerName: 'Ama Mensah', paymentRef: '54123456790' });
+  const again = (await founder.get('/api/admin/verification-requests')).data.requests[0];
+  assert.equal((await founder.post(`/api/admin/verification-requests/${again.id}`, { decision: 'maybe' })).status, 400);
+  assert.equal((await founder.post(`/api/admin/verification-requests/${again.id}`, { decision: 'approve' })).status, 200);
+  const me = (await member.get('/api/auth/me')).data.user;
+  assert.equal(me.isVerified, true, 'approval gives the blue check');
+  assert.equal(me.isFounder, false);
+  assert.equal((await member.post('/api/verification/request', { payerName: 'Ama', paymentRef: '99999999' })).status, 400, 'already verified');
+  assert.equal((await founder.get('/api/admin/verification-requests?status=approved')).data.requests.length, 1);
+  const log = (await founder.get('/api/admin/audit')).data.entries.map((e) => e.action);
+  assert.ok(log.includes('verification.requested') && log.includes('admin.verification_declined'));
 });
 
 test('the tour video is served in pieces so phones can play it', async () => {

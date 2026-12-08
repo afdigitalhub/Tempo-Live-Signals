@@ -39,6 +39,7 @@ function register(router) {
         (SELECT count(DISTINCT user_id) FROM sessions WHERE last_seen_at > now() - interval '24 hours')::int AS active_24h,
         (SELECT count(*) FROM users WHERE seen_at > now() - ${sessions.ONLINE_WINDOW_SQL})::int AS online_now,
         (SELECT count(*) FROM users WHERE is_verified AND role <> 'founder')::int AS verified,
+        (SELECT count(*) FROM verification_requests WHERE status = 'pending')::int AS pending_verifications,
         (SELECT count(*) FROM analyses)::int AS analyses,
         (SELECT count(*) FROM analyses WHERE created_at > now() - interval '24 hours')::int AS analyses_24h,
         (SELECT count(*) FROM journal_trades)::int AS trades,
@@ -55,7 +56,7 @@ function register(router) {
         round(avg(duration_ms) FILTER (WHERE status = 'completed'))::int AS avg_ms
       FROM analyses WHERE created_at > now() - interval '7 days'`);
     return {
-      counts: { users: c.users, onlineNow: c.online_now, verified: c.verified, newUsers7d: c.users_7d, suspended: c.suspended, active24h: c.active_24h, analyses: c.analyses, analyses24h: c.analyses_24h, journalTrades: c.trades },
+      counts: { users: c.users, onlineNow: c.online_now, verified: c.verified, pendingVerifications: c.pending_verifications, newUsers7d: c.users_7d, suspended: c.suspended, active24h: c.active_24h, analyses: c.analyses, analyses24h: c.analyses_24h, journalTrades: c.trades },
       analysis7d: analysisHealth,
       health: {
         version: config.version,
@@ -116,6 +117,40 @@ function register(router) {
     return { user: adminUser(u) };
   });
 
+  router.get('/api/admin/verification-requests', staff, async (ctx) => {
+    const status = ctx.query.get('status') || 'pending';
+    if (!['pending', 'approved', 'declined'].includes(status)) throw bad('Unknown status.');
+    const rows = await db.many(
+      `SELECT v.*, u.display_name, u.email, u.avatar_file_id, u.seen_at, u.is_verified, u.role, u.status AS user_status, u.created_at AS user_created_at, u.last_login_at, u.verified_at, u.locked_until, u.id AS uid
+         FROM verification_requests v JOIN users u ON u.id = v.user_id
+        WHERE v.status = $1 ORDER BY v.created_at ${status === 'pending' ? 'ASC' : 'DESC'} LIMIT 100`,
+      [status]
+    );
+    return {
+      requests: rows.map((r) => ({
+        id: r.id, status: r.status, paymentRef: r.payment_ref, payerName: r.payer_name, amount: r.amount, currency: r.currency,
+        note: r.note, createdAt: r.created_at, decidedAt: r.decided_at,
+        user: adminUser({ ...r, id: r.uid, status: r.user_status, created_at: r.user_created_at }),
+      })),
+    };
+  });
+
+  router.post('/api/admin/verification-requests/:id', founderOnly, async (ctx) => {
+    if (!UUID_RE.test(ctx.params.id)) throw notFound('Request not found.');
+    const body = await ctx.json();
+    if (!['approve', 'decline'].includes(body.decision)) throw bad('Decision must be approve or decline.');
+    const note = typeof body.note === 'string' ? str(body.note, 200) || '' : '';
+    const result = await db.tx(async (c) => {
+      const r = (await c.query("UPDATE verification_requests SET status = $2, note = $3, decided_at = now(), decided_by = $4 WHERE id = $1 AND status = 'pending' RETURNING *",
+        [ctx.params.id, body.decision === 'approve' ? 'approved' : 'declined', note, ctx.user.id])).rows[0];
+      if (!r) throw notFound('This request was already handled.');
+      if (body.decision === 'approve') await c.query('UPDATE users SET is_verified = true, verified_at = now(), updated_at = now() WHERE id = $1', [r.user_id]);
+      return r;
+    });
+    await audit(ctx, body.decision === 'approve' ? 'admin.user_verified' : 'admin.verification_declined', { targetType: 'user', targetId: result.user_id, details: { paymentRef: result.payment_ref } });
+    return { ok: true };
+  });
+
   router.post('/api/admin/users/:id/role', founderOnly, async (ctx) => {
     const body = await ctx.json();
     // The founder role can never be granted through the API.
@@ -172,6 +207,17 @@ function register(router) {
     if ('broker_access' in body) {
       if (!['founder', 'all'].includes(body.broker_access)) throw bad('broker_access must be founder or all.');
       changes.broker_access = body.broker_access;
+    }
+    if ('verification_pay_number' in body) {
+      const raw = typeof body.verification_pay_number === 'string' ? body.verification_pay_number.trim() : null;
+      const v = raw === null || /[^\d+\s().-]/.test(raw) ? null : raw.replace(/[^\d+]/g, '');
+      if (v === null || (v && !/^\+?\d{9,15}$/.test(v))) throw bad('Enter the mobile money number that receives payments, like 024 123 4567.');
+      changes.verification_pay_number = v;
+    }
+    if ('verification_pay_name' in body) {
+      const v = typeof body.verification_pay_name === 'string' ? str(body.verification_pay_name, 60) : null;
+      if (v === null) throw bad('Enter the name on the mobile money account.');
+      changes.verification_pay_name = v || '';
     }
     if ('verification_whatsapp' in body) {
       const raw = typeof body.verification_whatsapp === 'string' ? body.verification_whatsapp.trim() : null;

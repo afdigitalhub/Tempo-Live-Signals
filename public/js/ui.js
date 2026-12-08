@@ -153,6 +153,7 @@ export function showFieldErrors(fields, err) {
 }
 
 export const ACTIVITY_LABELS = {
+  'verification.requested': 'Asked to be verified',
   'auth.registered': 'Account created',
   'auth.founder_registered': 'Founder account created',
   'auth.login': 'Signed in',

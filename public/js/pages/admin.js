@@ -18,7 +18,7 @@ async function overview(el) {
         h('div', { class: 'stat-strip cc-stats' },
           h('div', null, h('span', null, 'Members'), h('b', null, String(c.users))),
           h('div', { class: 'cc-online' }, h('span', null, h('i', { class: 'presence-dot inline' }), 'Online now'), h('b', null, String(c.onlineNow))),
-          h('div', null, h('span', null, 'Verified'), h('b', null, String(c.verified))),
+          h('div', null, h('span', null, 'Verified'), h('b', null, String(c.verified)), c.pendingVerifications ? h('small', { class: 'cc-pending' }, `${c.pendingVerifications} waiting`) : null),
           h('div', null, h('span', null, 'New this week'), h('b', null, String(c.newUsers7d))),
           h('div', null, h('span', null, 'Active in 24 hours'), h('b', null, String(c.active24h))),
           h('div', null, h('span', null, 'Analyses in 24 hours'), h('b', null, String(c.analyses24h))))),
@@ -60,7 +60,48 @@ async function members(el, me) {
   const list = h('div', { class: 'cc-list' }, loading());
   const foot = h('p', { class: 'faint cc-foot' });
   const linkBox = h('div', { hidden: true, class: 'alert alert-info cc-link' });
-  clear(el, h('section', { class: 'panel panel-pad' }, linkBox, h('div', { class: 'cc-tools' }, q, chips), list, foot));
+  const requests = h('div', { class: 'cc-requests' });
+  clear(el, requests, h('section', { class: 'panel panel-pad' }, linkBox, h('div', { class: 'cc-tools' }, q, chips), list, foot));
+  const fmt = (r) => new Intl.NumberFormat('en', { style: 'currency', currency: r.currency, currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0 }).format(r.amount);
+  async function loadRequests() {
+    try {
+      const { requests: rs } = await api.get('/api/admin/verification-requests');
+      if (!rs.length) return clear(requests);
+      clear(requests, h('section', { class: 'panel panel-pad cc-req-panel' },
+        h('div', { class: 'panel-head' }, h('h2', null, `Verification requests (${rs.length})`), h('span', { class: 'muted' }, 'Check the payment arrived, then approve')),
+        h('div', { class: 'cc-list' }, rs.map((r) => {
+          const decide = (decision) => async (e) => {
+            let note = '';
+            if (decision === 'decline') {
+              note = window.prompt('Reason shown to the member (optional)', 'The payment could not be found.') ?? null;
+              if (note === null) return;
+            }
+            e.currentTarget.disabled = true;
+            try {
+              await api.post(`/api/admin/verification-requests/${r.id}`, { decision, note });
+              toast(decision === 'approve' ? `${r.user.displayName} now has the blue check` : 'Request declined', 'ok');
+            } catch (err) { toast(err.message, 'error'); }
+            loadRequests(); load();
+          };
+          return h('article', { class: 'cc-member cc-req' },
+            presenceAvatar(r.user, r.user.online),
+            h('div', { class: 'cc-who' },
+              h('b', null, r.user.displayName),
+              h('small', null, r.user.email),
+              h('div', { class: 'cc-paid' },
+                h('span', null, h('em', null, 'Amount'), fmt(r)),
+                h('span', null, h('em', null, 'Paid by'), r.payerName),
+                h('span', null, h('em', null, 'Transaction ID'), r.paymentRef),
+                h('span', null, h('em', null, 'Sent'), timeAgo(r.createdAt)))),
+            me.isFounder ? h('div', { class: 'cc-actions' },
+              h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: decide('approve') }, verifiedBadge(), 'Approve'),
+              h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: decide('decline') }, 'Decline')) : null);
+        }))));
+    } catch (err) {
+      clear(requests, errorBlock(err.message, loadRequests));
+    }
+  }
+  loadRequests();
 
   const act = (label, cls, fn) => h('button', { class: `btn btn-sm ${cls}`, type: 'button', onclick: async (e) => {
     e.currentTarget.disabled = true;
@@ -159,13 +200,14 @@ async function settings(el, me) {
     const limit = h('input', { class: 'input', type: 'number', min: 1, max: 500, value: config.daily_analysis_limit, disabled: !me.isFounder, style: 'max-width:160px' });
     const brokerAll = h('input', { type: 'checkbox', checked: config.broker_access === 'all', disabled: !me.isFounder });
     const ann = h('input', { class: 'input', maxlength: 240, value: config.announcement || '', placeholder: 'Shown on every member dashboard. Leave empty for none.', disabled: !me.isFounder });
-    const wa = h('input', { class: 'input', type: 'tel', inputmode: 'tel', value: config.verification_whatsapp || '', placeholder: '+233 24 123 4567', disabled: !me.isFounder, style: 'max-width:260px' });
+    const payNum = h('input', { class: 'input', type: 'tel', inputmode: 'tel', value: config.verification_pay_number || '', placeholder: '024 123 4567', disabled: !me.isFounder, style: 'max-width:260px' });
+    const payName = h('input', { class: 'input', maxlength: 60, value: config.verification_pay_name || '', placeholder: 'Name on the mobile money account', disabled: !me.isFounder, style: 'max-width:340px' });
     const vprice = h('input', { class: 'input', type: 'number', min: 0, max: 10000, value: config.verification_price ?? 120, disabled: !me.isFounder, style: 'max-width:160px' });
     const vcur = h('select', { class: 'input', disabled: !me.isFounder, style: 'max-width:160px' },
       ['GHS', 'USD', 'EUR', 'GBP', 'NGN', 'KES', 'ZAR', 'XOF'].map((c) => h('option', { value: c, selected: c === (config.verification_currency || 'GHS') }, c)));
     const save = h('button', { class: 'btn btn-primary', disabled: !me.isFounder, onclick: async () => {
       try {
-        await api.put('/api/admin/config', { registrations_open: open.checked, daily_analysis_limit: Number(limit.value), announcement: ann.value, broker_access: brokerAll.checked ? 'all' : 'founder', verification_whatsapp: wa.value, verification_price: Number(vprice.value), verification_currency: vcur.value });
+        await api.put('/api/admin/config', { registrations_open: open.checked, daily_analysis_limit: Number(limit.value), announcement: ann.value, broker_access: brokerAll.checked ? 'all' : 'founder', verification_pay_number: payNum.value, verification_pay_name: payName.value, verification_price: Number(vprice.value), verification_currency: vcur.value });
         toast('Settings saved', 'ok');
       } catch (err) { toast(err.message, 'error'); }
     } }, 'Save settings');
@@ -175,7 +217,9 @@ async function settings(el, me) {
         h('label', { class: 'switch' }, brokerAll, h('span', null, h('b', null, 'Members can connect their own MT5 account'), h('br'), h('small', { class: 'muted' }, 'Off: only you. Each connected account may cost on MetaApi beyond its free account.'))),
         h('label', { class: 'field' }, h('span', null, 'Analyses per member per 24 hours'), limit, h('small', null, 'Controls your AI costs. The founder account is unlimited.')),
         h('label', { class: 'field' }, h('span', null, 'Announcement'), ann),
-        h('label', { class: 'field' }, h('span', null, 'Your WhatsApp number for verification'), wa, h('small', null, 'Members tap "Get verified" and land in your WhatsApp chat with their email filled in.')),
+        h('h3', { class: 'cc-set-title' }, 'Verification'),
+        h('label', { class: 'field' }, h('span', null, 'Mobile money number that receives verification payments'), payNum, h('small', null, 'Shown to members on their Account page. Leave empty to keep verification closed.')),
+        h('label', { class: 'field' }, h('span', null, 'Name on that account'), payName),
         h('div', { class: 'form-row' },
           h('label', { class: 'field' }, h('span', null, 'Verification price'), vprice),
           h('label', { class: 'field' }, h('span', null, 'Currency'), vcur)),
