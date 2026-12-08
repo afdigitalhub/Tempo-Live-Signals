@@ -28,7 +28,8 @@ Reading method:
 - Key levels: support, resistance, range edges, swing points, with prices where readable.
 - Momentum: is it expanding, fading, or turning?
 - Liquidity: mention sweeps of obvious highs/lows only when the chart clearly shows them.
-- Then fill the evidence checklist strictly for the direction you choose (for WAIT, answer for the stronger side).
+- Then fill the evidence checklist strictly for the direction you choose.
+- For WAIT: first decide which side (BUY or SELL) has more visible evidence, then answer every checklist item honestly for that side. Mark trend_clear true when a trend or a range is clearly visible, and at_key_level true when price is at a clear level. Do not mark everything false just because the decision is WAIT.
 
 Always respond by calling the report_chart_analysis tool exactly once.`;
 

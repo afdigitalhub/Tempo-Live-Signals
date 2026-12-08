@@ -72,7 +72,9 @@ function reportView(a, { onRerun, onDelete, onOutcome }) {
     h('div', null,
       h('div', { class: 'r-inst' }, r.instrument || 'Instrument not detected', h('span', { class: 'tf' }, r.timeframe || 'Timeframe not detected')),
       h('div', { class: `r-decision ${d}` }, decisionIcon(d), d)),
-    h('div', { class: `r-conf ${d}` }, h('b', null, pct(r.confidence.score)), h('span', null, d === 'WAIT' ? 'Setup confidence' : 'Analytical confidence')));
+    d === 'WAIT'
+      ? h('div', { class: 'r-conf WAIT wait-score' }, h('b', null, `${r.confidence.score}`, h('small', null, '/100')), h('span', null, 'Setup strength'), h('em', null, `${r.confidence.tradeThreshold}+ needed to trade`))
+      : h('div', { class: `r-conf ${d}` }, h('b', null, pct(r.confidence.score)), h('span', null, 'Analytical confidence')));
 
   const summary = r.summary ? h('p', { class: 'r-summary' }, r.summary) : null;
 
@@ -270,7 +272,7 @@ function historyList(items) {
       h('span', { class: 'grow' },
         h('span', { class: 'title' }, [a.instrument || 'Unknown instrument', a.timeframe].filter(Boolean).join(' ')),
         h('span', { class: 'meta' }, timeAgo(a.createdAt))),
-      a.confidence !== null && a.decision ? h('span', { class: 'conf-mini' }, `${a.confidence}%`) : null)));
+      a.confidence !== null && a.decision ? h('span', { class: 'conf-mini' }, a.decision === 'WAIT' ? `${a.confidence}/100` : `${a.confidence}%`) : null)));
 }
 
 async function showUpload(root, ctx) {

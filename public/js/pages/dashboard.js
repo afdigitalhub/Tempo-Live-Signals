@@ -73,7 +73,7 @@ export async function render(root, ctx) {
           h('a', { class: 'row hist', href: `/analyse/${r.id}`, 'data-link': true },
             r.decision ? h('span', { class: `decision ${r.decision}` }, r.decision) : h('span', { class: 'decision none' }, r.status === 'processing' ? 'Running' : r.status === 'failed' ? 'Failed' : 'Unclear'),
             h('span', { class: 'grow' }, h('span', { class: 'title' }, [r.instrument || 'Unknown instrument', r.timeframe].filter(Boolean).join(' ')), h('span', { class: 'meta' }, timeAgo(r.createdAt))),
-            r.confidence !== null && r.decision ? h('span', { class: 'conf-mini' }, `${r.confidence}%`) : null)))
+            r.confidence !== null && r.decision ? h('span', { class: 'conf-mini' }, r.decision === 'WAIT' ? `${r.confidence}/100` : `${r.confidence}%`) : null)))
       : h('p', { class: 'empty-inline' }, h('b', null, 'No analyses yet'), 'Upload a chart screenshot to get your first BUY, SELL or WAIT report.'));
 
   const recorded = Object.values(a.outcomes).reduce((s, n) => s + n, 0);
