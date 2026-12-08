@@ -80,18 +80,15 @@ function register(root, { navigate, setUser }) {
   const name = h('input', { class: 'input', name: 'name', autocomplete: 'name', required: true, maxlength: 60 });
   const email = h('input', { class: 'input', type: 'email', name: 'email', autocomplete: 'email', required: true, inputmode: 'email' });
   const password = h('input', { class: 'input', type: 'password', name: 'password', autocomplete: 'new-password', required: true, minlength: 10 });
-  const code = h('input', { class: 'input', name: 'founderCode', autocomplete: 'off' });
   const fields = {
     displayName: field('Your name', name),
     email: field('Email', email),
     password: field('Password', password, 'At least 10 characters, with letters and numbers.'),
-    founderCode: field('Founder setup code', code, 'Only needed for the reserved founder email.'),
   };
-  fields.founderCode.hidden = true;
   const alert = h('div', { class: 'alert alert-error', hidden: true, role: 'alert' });
   const closed = h('div', { class: 'alert alert-info', hidden: true });
   const btn = submitButton('Create account');
-  const form = h('form', { class: 'form', novalidate: true }, alert, closed, fields.displayName, fields.email, fields.password, fields.founderCode, btn);
+  const form = h('form', { class: 'form', novalidate: true }, alert, closed, fields.displayName, fields.email, fields.password, btn);
 
   api.get('/api/public/config').then((c) => {
     if (!c.registrationsOpen) {
@@ -107,15 +104,10 @@ function register(root, { navigate, setUser }) {
       showFieldErrors(fields, null);
       try {
         const body = { displayName: name.value, email: email.value, password: password.value };
-        if (!fields.founderCode.hidden) body.founderCode = code.value;
         const r = await api.post('/api/auth/register', body);
         setUser(r.user);
         navigate('/analyse', { replace: true });
       } catch (err) {
-        if (err.code === 'founder_code') {
-          fields.founderCode.hidden = false;
-          code.focus();
-        }
         showFieldErrors(fields, err);
         alert.textContent = err.message;
         alert.hidden = false;

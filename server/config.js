@@ -26,7 +26,6 @@ const config = {
 
   // Founder identity: only the server decides who the founder is.
   founderEmail: clean(process.env.FOUNDER_EMAIL).toLowerCase(),
-  founderSetupCode: clean(process.env.FOUNDER_SETUP_CODE),
 
   // Optional external services (each one is clearly reported as connected or not).
   email: {
@@ -75,9 +74,6 @@ config.services = function services() {
 config.validate = function validate() {
   const problems = [];
   if (!config.databaseUrl) problems.push('DATABASE_URL is not set.');
-  if (config.founderEmail && config.founderSetupCode.length < 12) {
-    problems.push('FOUNDER_SETUP_CODE must be at least 12 characters when FOUNDER_EMAIL is set.');
-  }
   return problems;
 };
 

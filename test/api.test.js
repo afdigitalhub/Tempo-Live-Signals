@@ -99,24 +99,39 @@ test('an account locks after repeated wrong passwords', async () => {
   assert.equal(r.data.error.code, 'locked');
 });
 
-test('the founder email cannot be claimed without the secret setup code', async () => {
-  const c = client(srv.base);
-  const noCode = await c.post('/api/auth/register', { displayName: 'Impostor', email: 'founder@tempofx.test', password: PW });
-  assert.equal(noCode.status, 403);
-  assert.equal(noCode.data.error.code, 'founder_code');
-  const wrongCode = await c.post('/api/auth/register', { displayName: 'Impostor', email: 'founder@tempofx.test', password: PW, founderCode: 'guess-guess-guess' });
-  assert.equal(wrongCode.status, 403);
-});
-
 let founder;
-test('the real founder registers with the code and gets the verified Founder badge', async () => {
+test('the founder email becomes the founder automatically, with the verified Founder badge and no code', async () => {
   const c = client(srv.base);
-  const r = await c.post('/api/auth/register', { displayName: 'Adonle Fameye', email: 'founder@tempofx.test', password: PW, founderCode: 'founder-secret-code-2026' });
-  assert.equal(r.status, 201);
+  const r = await c.post('/api/auth/register', { displayName: 'Adonle Fameye', email: 'Founder@TempoFX.test', password: PW });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
   assert.equal(r.data.user.role, 'founder');
   assert.equal(r.data.user.isFounder, true);
   assert.equal(r.data.user.isVerified, true);
   founder = c;
+});
+
+test('nobody can register the founder email a second time', async () => {
+  const r = await client(srv.base).post('/api/auth/register', { displayName: 'Impostor', email: 'founder@tempofx.test', password: PW });
+  assert.equal(r.status, 400);
+});
+
+test('the founder is recognised again at every sign-in', async () => {
+  const c = client(srv.base);
+  const r = await c.post('/api/auth/login', { email: 'founder@tempofx.test', password: PW });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.user.isFounder, true);
+  assert.equal(r.data.user.isVerified, true);
+});
+
+test('changing the founder email later cannot create a second founder', async () => {
+  const other = await startServer({ FOUNDER_EMAIL: 'second@tempofx.test' });
+  try {
+    const c = client(other.base);
+    const reg = await c.post('/api/auth/register', { displayName: 'Second Try', email: 'second@tempofx.test', password: PW });
+    assert.equal(reg.status, 400);
+  } finally {
+    await other.stop();
+  }
 });
 
 test('only one founder can ever exist, even at database level', async () => {
@@ -373,8 +388,12 @@ test('dashboard statistics come from the member\'s own journal trades only', asy
 });
 
 test('the audit log records security events', async () => {
-  const r = await founder.get('/api/admin/audit');
-  const actions = new Set(r.data.entries.map((e) => e.action));
+  const actions = new Set();
+  for (let page = 1; page <= 10; page++) {
+    const r = await founder.get(`/api/admin/audit?page=${page}`);
+    r.data.entries.forEach((e) => actions.add(e.action));
+    if (r.data.entries.length < r.data.pageSize) break;
+  }
   for (const a of ['auth.founder_registered', 'admin.user_suspended', 'admin.reset_link_created', 'analysis.started']) assert.ok(actions.has(a), a);
 });
 

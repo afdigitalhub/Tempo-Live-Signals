@@ -6,7 +6,7 @@ const db = require('../db');
 const { bad, HttpError, unauthorized, forbidden } = require('../lib/http');
 const { requireUser } = require('../lib/router');
 const { limiter } = require('../lib/security');
-const { hashPassword, verifyPassword, dummyVerify, passwordProblem, safeEqual } = require('../lib/passwords');
+const { hashPassword, verifyPassword, dummyVerify, passwordProblem } = require('../lib/passwords');
 const sessions = require('../lib/sessions');
 const { audit, publicUser, EMAIL_RE, normEmail, str, getConfig } = require('../lib/common');
 const { sendEmail } = require('../lib/email');
@@ -42,15 +42,11 @@ function register(router) {
     if (Object.keys(errors).length) throw bad('Please fix the highlighted fields.', { fields: errors });
 
     const isFounderEmail = Boolean(config.founderEmail) && email === config.founderEmail;
+    // The founder's email (FOUNDER_EMAIL, set only on the server) becomes the founder account automatically.
+    // Only one founder can ever exist (database rule), and an email can only be registered once.
     if (isFounderEmail) {
-      // The founder account can only be created with the secret setup code kept on the server.
-      const code = typeof body.founderCode === 'string' ? body.founderCode.trim() : '';
-      if (!code || !safeEqual(code, config.founderSetupCode)) {
-        await audit(ctx, 'auth.founder_register_denied', { details: { email } });
-        throw new HttpError(403, 'founder_code', 'This email is reserved. Enter the founder setup code to continue.', {
-          fields: { founderCode: 'Founder setup code is required for this email.' },
-        });
-      }
+      const existingFounder = await db.one("SELECT id FROM users WHERE role = 'founder'");
+      if (existingFounder) throw bad('An account with this email already exists. Try signing in.', { fields: { email: 'Already registered.' } });
     } else if ((await getConfig('registrations_open', true)) !== true) {
       throw new HttpError(403, 'registrations_closed', 'New registrations are paused at the moment. Please check back soon.');
     }
@@ -105,6 +101,14 @@ function register(router) {
       throw fail;
     }
     if (user.status !== 'active') throw forbidden('This account is suspended. Please contact TEMPOFX support.');
+    // Recognise the founder's email at sign-in too, in case the account was created before the founder email was set.
+    if (config.founderEmail && email === config.founderEmail && user.role !== 'founder') {
+      const existingFounder = await db.one("SELECT id FROM users WHERE role = 'founder'");
+      if (!existingFounder) {
+        await db.query("UPDATE users SET role = 'founder', is_verified = true WHERE id = $1", [user.id]);
+        await audit(ctx, 'auth.founder_recognised', { actorId: user.id, targetType: 'user', targetId: user.id });
+      }
+    }
     const updated = await db.one(
       'UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = now() WHERE id = $1 RETURNING *',
       [user.id]

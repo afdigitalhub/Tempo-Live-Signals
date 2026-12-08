@@ -25,7 +25,6 @@ async function startServer(extraEnv = {}) {
     DATABASE_URL: TEST_DB,
     APP_URL: `http://localhost:${port}`,
     FOUNDER_EMAIL: 'founder@tempofx.test',
-    FOUNDER_SETUP_CODE: 'founder-secret-code-2026',
     TRUST_PROXY: '1',
     AI_PROVIDER: 'test-fixture',
     AI_TEST_FIXTURE_FILE: fixtureFile,
