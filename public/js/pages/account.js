@@ -16,18 +16,19 @@ export async function render(root, ctx) {
 
   // Header
   const photoInput = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
-  const avatarSlot = h('span', null, avatar(user, 'lg'));
+  const avatarSlot = h('button', { class: 'avatar-edit', type: 'button', 'aria-label': 'Change your photo', onclick: () => photoInput.click() },
+    avatar(user, 'lg'), h('span', { class: 'avatar-edit-badge' }, icon('image')));
   const head = h('section', { class: 'panel panel-pad span-12' },
     h('div', { class: 'profile-head' },
       avatarSlot,
       h('div', { class: 'who' },
-        h('h2', null, user.displayName, user.isFounder && user.isVerified ? verifiedBadge() : null),
+        h('h2', null, user.displayName, user.isVerified ? verifiedBadge() : null),
         h('p', { class: 'muted' }, user.email),
         h('div', { style: 'display:flex;gap:8px;margin-top:8px;flex-wrap:wrap' },
           user.isFounder ? founderBadge() : h('span', { class: `badge-role ${user.role}` }, user.role === 'admin' ? 'Admin' : 'Member'),
           h('span', { class: 'badge-role' }, `Joined ${new Date(user.createdAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`))),
       h('div', { style: 'margin-left:auto;display:flex;gap:8px;flex-wrap:wrap' },
-        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => photoInput.click() }, 'Change photo'),
+        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => photoInput.click() }, user.avatarUrl ? 'Change photo' : 'Add photo'),
         photoInput)));
   photoInput.addEventListener('change', async () => {
     const f = photoInput.files[0];
@@ -36,7 +37,7 @@ export async function render(root, ctx) {
       const r = await api.upload('/api/profile/avatar', f);
       user = r.user;
       ctx.setUser(user);
-      clear(avatarSlot, avatar(user, 'lg'));
+      clear(avatarSlot, avatar(user, 'lg'), h('span', { class: 'avatar-edit-badge' }, icon('image')));
       toast('Photo updated', 'ok');
     } catch (err) {
       toast(err.message, 'error');
@@ -152,10 +153,31 @@ export async function render(root, ctx) {
     h('div', { class: 'panel-head' }, h('h2', null, 'Recent account activity')),
     h('div', { class: 'rows' }, activity.activity.map((a) => h('div', { class: 'row' }, h('span', { class: 'grow' }, ACTIVITY_LABELS[a.action] || a.action), h('span', { class: 'meta' }, timeAgo(a.at))))));
 
+  // Blue check: members pay the founder, then the founder verifies them in the Command Centre.
+  let verifyCard = null;
+  if (!user.isVerified && !user.isFounder) {
+    verifyCard = h('section', { class: 'panel panel-pad verify-card span-12' },
+      h('div', { class: 'verify-art' }, verifiedBadge()),
+      h('div', { class: 'grow' },
+        h('h2', null, 'Get the blue check'),
+        h('p', { class: 'muted' }, 'A verified badge shows other traders you are a real, trusted member of TEMPOFX.')),
+      h('div', { class: 'verify-cta' }, loading('')));
+    api.get('/api/verification').then((v) => {
+      const cta = verifyCard.querySelector('.verify-cta');
+      const msg = `Hello TEMPOFX, I want to get verified. My account email is ${user.email}.`;
+      clear(cta,
+        h('b', { class: 'verify-price' }, new Intl.NumberFormat('en', { style: 'currency', currency: v.currency || 'GHS', currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0 }).format(v.price)),
+        v.whatsapp
+          ? h('a', { class: 'btn btn-primary', href: `https://wa.me/${v.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`, target: '_blank', rel: 'noopener' }, 'Get verified on WhatsApp')
+          : h('span', { class: 'muted' }, 'Message the TEMPOFX founder to get verified.'));
+    }).catch(() => { verifyCard.querySelector('.verify-cta').remove(); });
+  }
+
   clear(root,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Account'), h('p', { class: 'lede' }, 'Your profile, security and devices.'))),
     h('div', { class: 'dash' },
       head,
+      verifyCard,
       h('section', { class: 'panel panel-pad span-7' }, h('div', { class: 'panel-head' }, h('h2', null, 'Profile')), profileForm),
       h('div', { class: 'span-5', style: 'display:grid;gap:18px;align-content:start' },
         h('section', { class: 'panel panel-pad' }, h('div', { class: 'panel-head' }, h('h2', null, 'Password')), pwForm),

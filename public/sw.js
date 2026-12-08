@@ -1,6 +1,6 @@
 // TEMPOFX LIVE SIGNALS service worker: makes the app installable and loads the app shell quickly.
 // Account data (/api/) is never cached: it always comes live from the server.
-const CACHE = 'tfx-shell-v3';
+const CACHE = 'tfx-shell-v4';
 const SHELL = ['/', '/css/app.css', '/js/app.js', '/js/api.js', '/js/ui.js', '/icons/mark.svg', '/icons/icon-192.png', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -14,7 +14,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/media/')) return;
   // Network first, so updates appear immediately; the saved copy is used only when offline.
   event.respondWith(
     fetch(req)

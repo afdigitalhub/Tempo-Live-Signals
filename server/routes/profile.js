@@ -30,6 +30,16 @@ async function storeImage(ctx, purpose) {
 }
 
 function register(router) {
+  // Keeps the member's online status fresh while the app is open (the session check updates it).
+  router.get('/api/presence', requireUser, async () => ({ ok: true }));
+
+  // How a member gets the blue check: price and the founder's WhatsApp, set in the Command Centre.
+  router.get('/api/verification', requireUser, async () => {
+    const rows = await db.many("SELECT key, value FROM app_config WHERE key IN ('verification_whatsapp', 'verification_price', 'verification_currency')");
+    const c = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    return { price: c.verification_price ?? 120, currency: c.verification_currency || 'GHS', whatsapp: c.verification_whatsapp || '' };
+  });
+
   router.get('/api/profile', requireUser, async (ctx) => ({ user: publicUser(ctx.user), options: { currencies: CURRENCIES, experience: EXPERIENCE } }));
 
   router.patch('/api/profile', requireUser, async (ctx) => {

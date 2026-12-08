@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { h, clear, verifiedBadge, founderBadge, toast, timeAgo, dateTime, loading, errorBlock } from '../ui.js';
+import { h, clear, icon, verifiedBadge, founderBadge, presenceAvatar, toast, timeAgo, dateTime, loading, errorBlock } from '../ui.js';
 
 function dot(ok) {
   return h('span', { class: `dot ${ok ? 'ok' : 'off'}` });
@@ -15,8 +15,10 @@ async function overview(el) {
     const svc = (label, ok, text) => h('div', { class: 'service' }, dot(ok), h('div', null, h('b', null, label), h('p', null, text)));
     clear(el,
       h('section', { class: 'panel', style: 'margin-bottom:18px' },
-        h('div', { class: 'stat-strip' },
+        h('div', { class: 'stat-strip cc-stats' },
           h('div', null, h('span', null, 'Members'), h('b', null, String(c.users))),
+          h('div', { class: 'cc-online' }, h('span', null, h('i', { class: 'presence-dot inline' }), 'Online now'), h('b', null, String(c.onlineNow))),
+          h('div', null, h('span', null, 'Verified'), h('b', null, String(c.verified))),
           h('div', null, h('span', null, 'New this week'), h('b', null, String(c.newUsers7d))),
           h('div', null, h('span', null, 'Active in 24 hours'), h('b', null, String(c.active24h))),
           h('div', null, h('span', null, 'Analyses in 24 hours'), h('b', null, String(c.analyses24h))))),
@@ -44,65 +46,93 @@ async function overview(el) {
   }
 }
 
-async function members(el, me) {
-  const q = h('input', { class: 'input', placeholder: 'Search by name or email', type: 'search', style: 'max-width:340px' });
-  const list = h('div', null, loading());
-  const linkBox = h('div', { hidden: true, class: 'alert alert-info', style: 'margin-bottom:14px' });
-  clear(el, h('section', { class: 'panel panel-pad' }, linkBox, h('div', { style: 'margin-bottom:14px' }, q), list));
+function seenText(u) {
+  if (u.online) return 'Online now';
+  if (u.seenAt) return `Seen ${timeAgo(u.seenAt)}`;
+  return u.lastLoginAt ? `Signed in ${timeAgo(u.lastLoginAt)}` : 'Never signed in';
+}
 
-  const load = async () => {
+async function members(el, me) {
+  const q = h('input', { class: 'input', placeholder: 'Search by name or email', type: 'search' });
+  const filters = [['all', 'All'], ['online', 'Online now'], ['verified', 'Verified'], ['unverified', 'Not verified'], ['suspended', 'Suspended']];
+  let filter = 'all';
+  const chips = h('div', { class: 'chips cc-filters', role: 'group', 'aria-label': 'Show' });
+  const list = h('div', { class: 'cc-list' }, loading());
+  const foot = h('p', { class: 'faint cc-foot' });
+  const linkBox = h('div', { hidden: true, class: 'alert alert-info cc-link' });
+  clear(el, h('section', { class: 'panel panel-pad' }, linkBox, h('div', { class: 'cc-tools' }, q, chips), list, foot));
+
+  const act = (label, cls, fn) => h('button', { class: `btn btn-sm ${cls}`, type: 'button', onclick: async (e) => {
+    e.currentTarget.disabled = true;
+    try { await fn(); } catch (err) { toast(err.message, 'error'); }
+    load();
+  } }, label);
+
+  const card = (u) => {
+    const isFounderRow = u.role === 'founder';
+    const actions = h('div', { class: 'cc-actions' });
+    if (!isFounderRow && u.id !== me.id) {
+      if (me.isFounder) {
+        actions.append(u.isVerified
+          ? act('Remove check', 'btn-ghost', async () => { await api.post(`/api/admin/users/${u.id}/verify`, { verified: false }); toast(`${u.displayName} is no longer verified`, 'ok'); })
+          : act('Verify', 'btn-primary cc-verify', async () => { await api.post(`/api/admin/users/${u.id}/verify`, { verified: true }); toast(`${u.displayName} now has the blue check`, 'ok'); }));
+      }
+      actions.append(
+        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: async () => {
+          try {
+            const res = await api.post(`/api/admin/users/${u.id}/reset-link`);
+            clear(linkBox,
+              h('b', null, `Reset link for ${u.email}`), h('p', null, 'Send it privately (for example on WhatsApp). It works once, for 60 minutes.'),
+              h('div', { class: 'copy-box' }, h('input', { class: 'input', value: res.link, readonly: true, onclick: (e) => e.target.select() }),
+                h('button', { class: 'btn btn-primary btn-sm', onclick: () => navigator.clipboard.writeText(res.link).then(() => toast('Link copied', 'ok')) }, 'Copy')));
+            linkBox.hidden = false;
+            linkBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          } catch (err) { toast(err.message, 'error'); }
+        } }, 'Reset link'),
+        act(u.status === 'active' ? 'Suspend' : 'Reactivate', u.status === 'active' ? 'btn-danger' : 'btn-ghost', async () => {
+          await api.post(`/api/admin/users/${u.id}/status`, { status: u.status === 'active' ? 'suspended' : 'active' });
+          toast(u.status === 'active' ? 'Member suspended' : 'Member reactivated', 'ok');
+        }));
+      if (me.isFounder) {
+        actions.append(act(u.role === 'admin' ? 'Remove admin' : 'Make admin', 'btn-ghost', async () => {
+          await api.post(`/api/admin/users/${u.id}/role`, { role: u.role === 'admin' ? 'user' : 'admin' });
+          toast('Role updated', 'ok');
+        }));
+      }
+    }
+    const role = isFounderRow ? founderBadge()
+      : h('span', { class: `badge-role ${u.status === 'suspended' ? 'suspended' : u.role}` }, u.status === 'suspended' ? 'Suspended' : u.role === 'admin' ? 'Admin' : 'Member');
+    return h('article', { class: `cc-member ${u.online ? 'is-online' : ''}` },
+      presenceAvatar(u, u.online),
+      h('div', { class: 'cc-who' },
+        h('b', null, u.displayName, u.isVerified ? verifiedBadge() : null),
+        h('small', null, u.email),
+        h('div', { class: 'cc-meta' }, role,
+          h('span', { class: `cc-seen ${u.online ? 'on' : ''}` }, seenText(u)),
+          h('span', { class: 'cc-joined' }, `Joined ${new Date(u.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`))),
+      actions);
+  };
+
+  async function load() {
     try {
-      const r = await api.get(`/api/admin/users?q=${encodeURIComponent(q.value)}`);
-      if (!r.users.length) return clear(list, h('p', { class: 'empty-inline' }, 'No members match this search.'));
-      clear(list, h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
-        h('thead', null, h('tr', null, h('th', null, 'Member'), h('th', null, 'Role'), h('th', { class: 'hide-sm' }, 'Joined'), h('th', { class: 'hide-sm' }, 'Last sign-in'), h('th', null, ''))),
-        h('tbody', null, r.users.map((u) => {
-          const actions = h('div', { style: 'display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap' });
-          if (u.role !== 'founder' && u.id !== me.id) {
-            actions.append(
-              h('button', { class: 'btn btn-ghost btn-sm', onclick: async () => {
-                try {
-                  const res = await api.post(`/api/admin/users/${u.id}/reset-link`);
-                  clear(linkBox,
-                    h('b', null, `Reset link for ${u.email}`), h('p', null, 'Send it privately (for example on WhatsApp). It works once, for 60 minutes.'),
-                    h('div', { class: 'copy-box' }, h('input', { class: 'input', value: res.link, readonly: true, onclick: (e) => e.target.select() }),
-                      h('button', { class: 'btn btn-primary btn-sm', onclick: () => navigator.clipboard.writeText(res.link).then(() => toast('Link copied', 'ok')) }, 'Copy')));
-                  linkBox.hidden = false;
-                  linkBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                } catch (err) { toast(err.message, 'error'); }
-              } }, 'Reset link'),
-              h('button', { class: `btn btn-sm ${u.status === 'active' ? 'btn-danger' : 'btn-ghost'}`, onclick: async () => {
-                try {
-                  await api.post(`/api/admin/users/${u.id}/status`, { status: u.status === 'active' ? 'suspended' : 'active' });
-                  toast(u.status === 'active' ? 'Member suspended' : 'Member reactivated', 'ok');
-                  load();
-                } catch (err) { toast(err.message, 'error'); }
-              } }, u.status === 'active' ? 'Suspend' : 'Reactivate'));
-            if (me.isFounder) {
-              actions.append(h('button', { class: 'btn btn-ghost btn-sm', onclick: async () => {
-                try {
-                  await api.post(`/api/admin/users/${u.id}/role`, { role: u.role === 'admin' ? 'user' : 'admin' });
-                  toast('Role updated', 'ok');
-                  load();
-                } catch (err) { toast(err.message, 'error'); }
-              } }, u.role === 'admin' ? 'Remove admin' : 'Make admin'));
-            }
-          }
-          return h('tr', null,
-            h('td', { class: 'who' }, h('b', null, u.displayName, u.role === 'founder' && u.isVerified ? verifiedBadge() : null), h('small', null, u.email)),
-            h('td', null, u.role === 'founder' ? founderBadge() : h('span', { class: `badge-role ${u.status === 'suspended' ? 'suspended' : u.role}` }, u.status === 'suspended' ? 'Suspended' : u.role === 'admin' ? 'Admin' : 'Member')),
-            h('td', { class: 'hide-sm muted' }, new Date(u.createdAt).toLocaleDateString()),
-            h('td', { class: 'hide-sm muted' }, u.lastLoginAt ? timeAgo(u.lastLoginAt) : 'Never'),
-            h('td', null, actions));
-        })))),
-        h('p', { class: 'faint', style: 'margin-top:12px;font-size:13px' }, `${r.total} member${r.total === 1 ? '' : 's'}. Members' analyses, screenshots and journals are private and are not shown here.`));
+      const r = await api.get(`/api/admin/users?q=${encodeURIComponent(q.value)}&filter=${filter}`);
+      if (!r.users.length) clear(list, h('p', { class: 'empty-inline' }, filter === 'online' ? 'Nobody else is online right now.' : 'No members match.'));
+      else clear(list, r.users.map(card));
+      foot.textContent = `${r.total} member${r.total === 1 ? '' : 's'}. Online means active in the last 3 minutes. Members' analyses, screenshots and journals stay private and are not shown here.`;
     } catch (err) {
       clear(list, errorBlock(err.message, load));
     }
-  };
+  }
+  filters.forEach(([k, label]) => chips.append(h('button', { type: 'button', class: `chip ${k === filter ? 'on' : ''}`, onclick: (e) => {
+    filter = k;
+    chips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === e.currentTarget));
+    load();
+  } }, label)));
   let t;
   q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 300); });
   load();
+  // Keep online dots fresh while the Command Centre is open.
+  const timer = setInterval(() => { if (document.body.contains(list)) load(); else clearInterval(timer); }, 30 * 1000);
 }
 
 async function auditLog(el) {
@@ -129,9 +159,13 @@ async function settings(el, me) {
     const limit = h('input', { class: 'input', type: 'number', min: 1, max: 500, value: config.daily_analysis_limit, disabled: !me.isFounder, style: 'max-width:160px' });
     const brokerAll = h('input', { type: 'checkbox', checked: config.broker_access === 'all', disabled: !me.isFounder });
     const ann = h('input', { class: 'input', maxlength: 240, value: config.announcement || '', placeholder: 'Shown on every member dashboard. Leave empty for none.', disabled: !me.isFounder });
+    const wa = h('input', { class: 'input', type: 'tel', inputmode: 'tel', value: config.verification_whatsapp || '', placeholder: '+233 24 123 4567', disabled: !me.isFounder, style: 'max-width:260px' });
+    const vprice = h('input', { class: 'input', type: 'number', min: 0, max: 10000, value: config.verification_price ?? 120, disabled: !me.isFounder, style: 'max-width:160px' });
+    const vcur = h('select', { class: 'input', disabled: !me.isFounder, style: 'max-width:160px' },
+      ['GHS', 'USD', 'EUR', 'GBP', 'NGN', 'KES', 'ZAR', 'XOF'].map((c) => h('option', { value: c, selected: c === (config.verification_currency || 'GHS') }, c)));
     const save = h('button', { class: 'btn btn-primary', disabled: !me.isFounder, onclick: async () => {
       try {
-        await api.put('/api/admin/config', { registrations_open: open.checked, daily_analysis_limit: Number(limit.value), announcement: ann.value, broker_access: brokerAll.checked ? 'all' : 'founder' });
+        await api.put('/api/admin/config', { registrations_open: open.checked, daily_analysis_limit: Number(limit.value), announcement: ann.value, broker_access: brokerAll.checked ? 'all' : 'founder', verification_whatsapp: wa.value, verification_price: Number(vprice.value), verification_currency: vcur.value });
         toast('Settings saved', 'ok');
       } catch (err) { toast(err.message, 'error'); }
     } }, 'Save settings');
@@ -141,6 +175,10 @@ async function settings(el, me) {
         h('label', { class: 'switch' }, brokerAll, h('span', null, h('b', null, 'Members can connect their own MT5 account'), h('br'), h('small', { class: 'muted' }, 'Off: only you. Each connected account may cost on MetaApi beyond its free account.'))),
         h('label', { class: 'field' }, h('span', null, 'Analyses per member per 24 hours'), limit, h('small', null, 'Controls your AI costs. The founder account is unlimited.')),
         h('label', { class: 'field' }, h('span', null, 'Announcement'), ann),
+        h('label', { class: 'field' }, h('span', null, 'Your WhatsApp number for verification'), wa, h('small', null, 'Members tap "Get verified" and land in your WhatsApp chat with their email filled in.')),
+        h('div', { class: 'form-row' },
+          h('label', { class: 'field' }, h('span', null, 'Verification price'), vprice),
+          h('label', { class: 'field' }, h('span', null, 'Currency'), vcur)),
         me.isFounder ? h('div', { class: 'form-actions' }, save) : h('p', { class: 'muted' }, 'Only the founder can change these settings.'))));
   } catch (err) {
     clear(el, errorBlock(err.message, () => settings(el, me)));
@@ -150,7 +188,7 @@ async function settings(el, me) {
 export function render(root, ctx) {
   const me = ctx.user;
   const body = h('div');
-  const tabs = [['overview', 'Overview'], ['members', 'Members'], ['audit', 'Audit log'], ['settings', 'Settings']];
+  const tabs = [['members', 'Members'], ['overview', 'Overview'], ['audit', 'Audit log'], ['settings', 'Settings']];
   const bar = h('div', { class: 'tabs', role: 'tablist' });
   const show = (key) => {
     bar.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.key === key));
@@ -159,8 +197,8 @@ export function render(root, ctx) {
   tabs.forEach(([k, label]) => bar.append(h('button', { class: 'tab', role: 'tab', dataset: { key: k }, onclick: () => show(k) }, label)));
   clear(root,
     h('div', { class: 'page-head' }, h('div', null,
-      h('div', { class: 'hello' }, h('h1', null, me.isFounder ? 'Founder console' : 'Admin console'), me.isFounder ? founderBadge() : null),
-      h('p', { class: 'lede' }, 'Members, platform health and settings. Every action here is recorded in the audit log.'))),
+      h('div', { class: 'hello' }, h('h1', null, 'Command centre'), me.isFounder ? founderBadge() : null),
+      h('p', { class: 'lede' }, 'Everyone on TEMPOFX, who is online, verification, platform health and settings. Only you and your admins can see this page. Every action is recorded in the audit log.'))),
     bar, body);
-  show('overview');
+  show('members');
 }

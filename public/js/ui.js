@@ -63,7 +63,7 @@ export function icon(name, cls = '') {
 export function verifiedBadge() {
   const span = document.createElement('span');
   span.innerHTML =
-    '<svg class="verified" viewBox="0 0 24 24" role="img" aria-label="Verified founder"><path fill="#3B7BFF" d="M12 1.8l2.6 1.9 3.2-.1 1 3 2.6 1.9-1 3 1 3-2.6 1.9-1 3-3.2-.1L12 22.2l-2.6-1.9-3.2.1-1-3L2.6 15.5l1-3-1-3 2.6-1.9 1-3 3.2.1z"/><path d="M8 12.3l2.7 2.7L16.2 9.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    '<svg class="verified" viewBox="0 0 24 24" role="img" aria-label="Verified"><path fill="#3B7BFF" d="M12 1.8l2.6 1.9 3.2-.1 1 3 2.6 1.9-1 3 1 3-2.6 1.9-1 3-3.2-.1L12 22.2l-2.6-1.9-3.2.1-1-3L2.6 15.5l1-3-1-3 2.6-1.9 1-3 3.2.1z"/><path d="M8 12.3l2.7 2.7L16.2 9.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   return span.firstElementChild;
 }
 
@@ -72,7 +72,12 @@ export function founderBadge() {
 }
 
 export function nameWithBadge(user) {
-  return [user.displayName, user.isFounder && user.isVerified ? verifiedBadge() : null];
+  return [user.displayName, user.isVerified ? verifiedBadge() : null];
+}
+
+// A photo (or initials) with a green dot when the member is online now.
+export function presenceAvatar(user, online, size = '') {
+  return h('span', { class: `presence ${online ? 'on' : ''}` }, avatar(user, size), online ? h('i', { class: 'presence-dot', title: 'Online now', 'aria-label': 'Online now' }) : null);
 }
 
 export function avatar(user, size = '') {

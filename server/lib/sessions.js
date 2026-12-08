@@ -7,6 +7,8 @@ const { serializeCookie } = require('./http');
 
 const COOKIE = config.isProd ? '__Host-tfx_sid' : 'tfx_sid';
 const TOUCH_EVERY_MS = 5 * 60 * 1000;
+const SEEN_EVERY_MS = 45 * 1000;
+const ONLINE_WINDOW_SQL = "interval '3 minutes'";
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest();
 
@@ -43,6 +45,10 @@ async function loadSession(cookies) {
   if (Date.now() - new Date(row.last_seen_at).getTime() > TOUCH_EVERY_MS) {
     db.query('UPDATE sessions SET last_seen_at = now() WHERE id = $1', [row.session_id]).catch(() => {});
   }
+  // Online status: refreshed at most every 45 seconds while the member uses the app.
+  if (!row.seen_at || Date.now() - new Date(row.seen_at).getTime() > SEEN_EVERY_MS) {
+    db.query('UPDATE users SET seen_at = now() WHERE id = $1', [row.id]).catch(() => {});
+  }
   const { session_id, last_seen_at, ...user } = row;
   return { sessionId: session_id, user };
 }
@@ -55,4 +61,5 @@ async function destroyUserSessions(userId, exceptSessionId = null) {
   await db.query('DELETE FROM sessions WHERE user_id = $1 AND ($2::uuid IS NULL OR id <> $2)', [userId, exceptSessionId]);
 }
 
-module.exports = { COOKIE, sha256, createSession, clearCookie, loadSession, destroySession, destroyUserSessions };
+module.exports = {
+  ONLINE_WINDOW_SQL, COOKIE, sha256, createSession, clearCookie, loadSession, destroySession, destroyUserSessions };

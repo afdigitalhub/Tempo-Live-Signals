@@ -30,6 +30,8 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.mp4': 'video/mp4',
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json',
   '.json': 'application/json',
@@ -59,11 +61,31 @@ function serveStatic(req, res, pathname) {
   const headers = {
     'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
     ETag: etag,
-    'Cache-Control': file.includes(`${path.sep}icons${path.sep}`) ? 'public, max-age=86400' : 'no-cache',
+    'Cache-Control': file.includes(`${path.sep}icons${path.sep}`) || file.includes(`${path.sep}media${path.sep}`) ? 'public, max-age=86400' : 'no-cache',
+    'Accept-Ranges': 'bytes',
   };
   if (req.headers['if-none-match'] === etag) {
     res.writeHead(304, headers);
     res.end();
+    return true;
+  }
+  // Byte ranges, so videos can start quickly and be skipped through (iPhones require this).
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (range && (range[1] || range[2])) {
+    let start = range[1] ? Number(range[1]) : stat.size - Number(range[2]);
+    let end = range[1] && range[2] ? Number(range[2]) : stat.size - 1;
+    start = Math.max(0, start);
+    end = Math.min(end, stat.size - 1);
+    if (start > end) {
+      res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+      res.end();
+      return true;
+    }
+    headers['Content-Range'] = `bytes ${start}-${end}/${stat.size}`;
+    headers['Content-Length'] = end - start + 1;
+    res.writeHead(206, headers);
+    if (req.method === 'HEAD') res.end();
+    else fs.createReadStream(file, { start, end }).pipe(res);
     return true;
   }
   headers['Content-Length'] = stat.size;

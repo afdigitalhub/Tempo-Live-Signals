@@ -18,7 +18,7 @@ const ROUTES = [
   { re: /^\/academy$/, page: 'academy', nav: 'academy', title: 'Academy' },
   { re: /^\/academy\/([a-z0-9-]{2,60})$/, page: 'academy', nav: 'academy', title: 'Academy', params: ['lesson'] },
   { re: /^\/account$/, page: 'account', nav: 'account', title: 'Account' },
-  { re: /^\/admin$/, page: 'admin', nav: 'admin', title: 'Founder console', admin: true },
+  { re: /^\/admin$/, page: 'admin', nav: 'admin', title: 'Command centre', admin: true },
 ];
 const PUBLIC = {
   '/login': 'login',
@@ -109,13 +109,13 @@ function sidebar(active) {
       NAV.map((n) => h('a', { class: `nav-link ${active === n.key ? 'active' : ''}`, href: n.path, 'data-link': true, 'aria-current': active === n.key ? 'page' : null }, icon(n.icon), n.label))),
     u.isAdmin
       ? h('nav', { class: 'nav-group', 'aria-label': 'Founder' },
-          h('a', { class: `nav-link ${active === 'admin' ? 'active' : ''}`, href: '/admin', 'data-link': true }, icon('shield'), u.isFounder ? 'Founder console' : 'Admin console'))
+          h('a', { class: `nav-link ${active === 'admin' ? 'active' : ''}`, href: '/admin', 'data-link': true }, icon('shield'), 'Command centre'))
       : null,
     h('div', { class: 'sidebar-foot' },
       h('div', { class: 'install-slot' }, installButton('btn btn-primary btn-sm btn-block')),
       h('a', { class: 'me-chip', href: '/account', 'data-link': true },
         avatar(u),
-        h('span', { class: 'who' }, h('b', null, u.displayName, u.isFounder && u.isVerified ? verifiedBadge() : null), h('small', null, u.isFounder ? 'Founder' : u.email)))));
+        h('span', { class: 'who' }, h('b', null, u.displayName, u.isVerified ? verifiedBadge() : null), h('small', null, u.isFounder ? 'Founder' : u.email)))));
 }
 
 function bottomNav(active) {
@@ -199,6 +199,7 @@ async function render() {
         h('span', { class: 'page-title' }, route.title),
         h('span', { class: 'spacer' }),
         h('span', { class: 'status-slot' }, servicePill()),
+        state.user.isAdmin ? h('a', { class: `top-cc ${route.nav === 'admin' ? 'active' : ''}`, href: '/admin', 'data-link': true, 'aria-label': 'Command centre' }, icon('shield')) : null,
         h('a', { class: `top-me ${route.nav === 'account' ? 'active' : ''}`, href: '/account', 'data-link': true, 'aria-label': 'Your account' }, avatar(state.user, 'sm'))),
       h('main', { id: 'main' }, content)),
     bottomNav(route.nav));
@@ -220,6 +221,8 @@ async function render() {
         setUser(u);
         const side = root.querySelector('.sidebar');
         if (side) side.replaceWith(sidebar(route.nav));
+        const me = root.querySelector('.top-me');
+        if (me) me.replaceChildren(avatar(u, 'sm'));
       },
       isCurrent: () => renderId === state.renderId,
     })) || null;
@@ -230,3 +233,11 @@ async function render() {
 }
 
 render();
+
+// Online status: a light check-in every minute while the app is open and visible.
+setInterval(() => {
+  if (state.user && document.visibilityState === 'visible') api.get('/api/presence').catch(() => {});
+}, 60 * 1000);
+document.addEventListener('visibilitychange', () => {
+  if (state.user && document.visibilityState === 'visible') api.get('/api/presence').catch(() => {});
+});

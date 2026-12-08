@@ -20,6 +20,13 @@ function story() {
         h('li', null, 'Your screenshots and journal are private to you.'))));
 }
 
+// The 20-second tour shown before sign-up: how TEMPOFX works, filmed from the real app.
+function tour() {
+  return h('figure', { class: 'tour' },
+    h('video', { class: 'tour-video', src: '/media/tempofx-intro.mp4', poster: '/media/tempofx-intro.jpg', controls: true, playsinline: true, preload: 'metadata', 'aria-label': 'How TEMPOFX works, a 20-second tour' }),
+    h('figcaption', null, h('b', null, 'See how it works'), ' Upload a chart, get BUY or SELL with entry, stop loss and targets, track your account and learn in the Academy. 20 seconds.'));
+}
+
 function frame(panelChildren) {
   return h('div', { class: 'auth' },
     story(),
@@ -71,7 +78,9 @@ function login(root, { navigate, setUser }) {
     h('h2', null, 'Sign in'),
     h('p', { class: 'sub' }, 'Welcome back. Pick up where you left off.'),
     form,
-    h('p', { class: 'auth-foot' }, 'New to TEMPOFX? ', h('a', { href: '/register', 'data-link': true }, 'Create an account')),
+    h('a', { class: 'tour-link', href: '/register', 'data-link': true },
+      h('span', { class: 'tour-play' }, h('span', { class: 'tri' })),
+      h('span', null, h('b', null, 'New to TEMPOFX?'), h('small', null, 'Watch the 20-second tour and create your free account'))),
   ]));
   email.focus();
 }
@@ -117,10 +126,10 @@ function register(root, { navigate, setUser }) {
   root.append(frame([
     h('h2', null, 'Create your account'),
     h('p', { class: 'sub' }, 'Free to start. Your analyses and journal stay private.'),
+    tour(),
     form,
     h('p', { class: 'auth-foot' }, 'Already have an account? ', h('a', { href: '/login', 'data-link': true }, 'Sign in')),
   ]));
-  name.focus();
 }
 
 function forgot(root) {

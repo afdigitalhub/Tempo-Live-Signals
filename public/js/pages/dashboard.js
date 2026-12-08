@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { mountAccount } from './account-panel.js';
-import { h, clear, icon, fmtMoney, timeAgo, loading, errorBlock, founderBadge } from '../ui.js';
+import { h, clear, icon, fmtMoney, timeAgo, loading, errorBlock, founderBadge, verifiedBadge, toast } from '../ui.js';
 
 function equityChart(points) {
   const W = 800, H = 200, padT = 16, padB = 18;
@@ -107,10 +107,34 @@ export async function render(root, ctx) {
   clear(root,
     h('div', { class: 'page-head' },
       h('div', null,
-        h('div', { class: 'hello' }, h('h1', null, `Hello, ${u.displayName.split(' ')[0]}`), u.isFounder && u.isVerified ? founderBadge() : null),
+        h('div', { class: 'hello' }, h('h1', null, `Hello, ${u.displayName.split(' ')[0]}`), u.isFounder && u.isVerified ? founderBadge() : u.isVerified ? verifiedBadge() : null),
         h('p', { class: 'lede' }, 'Your account, performance, analyses and results in one place. Every figure comes from your own records.'))),
     d.announcement ? h('div', { class: 'announcement' }, icon('info'), h('span', null, d.announcement)) : null,
+    u.avatarUrl ? null : photoPrompt(ctx),
     h('div', { class: 'dash' }, brokerSlot, mainSlot));
   // Exness account: free screenshot sync (or live data if a live connection exists).
   return mountAccount(brokerSlot, { onChange: refreshMain });
+}
+
+// One tap to add a profile photo, shown until the member has one.
+function photoPrompt(ctx) {
+  const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
+  const card = h('div', { class: 'photo-prompt' },
+    h('span', { class: 'photo-prompt-icon' }, icon('account')),
+    h('div', { class: 'grow' }, h('b', null, 'Add your profile photo'), h('p', { class: 'muted' }, 'Members with a photo look more trusted.')),
+    h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => input.click() }, 'Add photo'),
+    input);
+  input.addEventListener('change', async () => {
+    const f = input.files[0];
+    if (!f) return;
+    try {
+      const r = await api.upload('/api/profile/avatar', f);
+      ctx.setUser(r.user);
+      toast('Photo added', 'ok');
+      card.remove();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+  return card;
 }

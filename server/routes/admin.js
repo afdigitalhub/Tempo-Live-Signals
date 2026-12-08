@@ -12,10 +12,13 @@ const staff = requireRole('founder', 'admin');
 const founderOnly = requireRole('founder');
 
 // Admin views show account information only. Members' private journals, analyses and screenshots are never exposed here.
+const ONLINE_MS = 3 * 60 * 1000;
 function adminUser(u) {
   return {
     id: u.id, email: u.email, displayName: u.display_name, role: u.role, status: u.status, isVerified: u.is_verified,
-    createdAt: u.created_at, lastLoginAt: u.last_login_at, lockedUntil: u.locked_until,
+    verifiedAt: u.verified_at, createdAt: u.created_at, lastLoginAt: u.last_login_at, lockedUntil: u.locked_until,
+    avatarUrl: u.avatar_file_id ? `/api/files/${u.avatar_file_id}` : null,
+    seenAt: u.seen_at, online: Boolean(u.seen_at && Date.now() - new Date(u.seen_at).getTime() < ONLINE_MS),
   };
 }
 
@@ -34,6 +37,8 @@ function register(router) {
         (SELECT count(*) FROM users WHERE created_at > now() - interval '7 days')::int AS users_7d,
         (SELECT count(*) FROM users WHERE status = 'suspended')::int AS suspended,
         (SELECT count(DISTINCT user_id) FROM sessions WHERE last_seen_at > now() - interval '24 hours')::int AS active_24h,
+        (SELECT count(*) FROM users WHERE seen_at > now() - ${sessions.ONLINE_WINDOW_SQL})::int AS online_now,
+        (SELECT count(*) FROM users WHERE is_verified AND role <> 'founder')::int AS verified,
         (SELECT count(*) FROM analyses)::int AS analyses,
         (SELECT count(*) FROM analyses WHERE created_at > now() - interval '24 hours')::int AS analyses_24h,
         (SELECT count(*) FROM journal_trades)::int AS trades,
@@ -50,7 +55,7 @@ function register(router) {
         round(avg(duration_ms) FILTER (WHERE status = 'completed'))::int AS avg_ms
       FROM analyses WHERE created_at > now() - interval '7 days'`);
     return {
-      counts: { users: c.users, newUsers7d: c.users_7d, suspended: c.suspended, active24h: c.active_24h, analyses: c.analyses, analyses24h: c.analyses_24h, journalTrades: c.trades },
+      counts: { users: c.users, onlineNow: c.online_now, verified: c.verified, newUsers7d: c.users_7d, suspended: c.suspended, active24h: c.active_24h, analyses: c.analyses, analyses24h: c.analyses_24h, journalTrades: c.trades },
       analysis7d: analysisHealth,
       health: {
         version: config.version,
@@ -68,11 +73,18 @@ function register(router) {
     const page = Math.max(1, Math.min(1000, Number(ctx.query.get('page')) || 1));
     const size = 25;
     const like = `%${q.replace(/[\\%_]/g, (m) => '\\' + m)}%`;
+    const filter = ctx.query.get('filter') || 'all';
+    if (!['all', 'online', 'verified', 'unverified', 'suspended'].includes(filter)) throw bad('Unknown filter.');
     const rows = await db.many(
       `SELECT *, count(*) OVER()::int AS total FROM users
         WHERE ($1 = '' OR email ILIKE $2 OR display_name ILIKE $2)
-        ORDER BY (role = 'founder') DESC, created_at DESC LIMIT $3 OFFSET $4`,
-      [q, like, size, (page - 1) * size]
+          AND ($5 = 'all'
+            OR ($5 = 'online' AND seen_at > now() - ${sessions.ONLINE_WINDOW_SQL})
+            OR ($5 = 'verified' AND is_verified)
+            OR ($5 = 'unverified' AND NOT is_verified)
+            OR ($5 = 'suspended' AND status = 'suspended'))
+        ORDER BY (role = 'founder') DESC, (seen_at > now() - ${sessions.ONLINE_WINDOW_SQL}) DESC NULLS LAST, created_at DESC LIMIT $3 OFFSET $4`,
+      [q, like, size, (page - 1) * size, filter]
     );
     return { users: rows.map(adminUser), total: rows[0] ? rows[0].total : 0, page, pageSize: size };
   });
@@ -87,6 +99,20 @@ function register(router) {
     const u = await db.one('UPDATE users SET status = $2, updated_at = now() WHERE id = $1 RETURNING *', [target.id, body.status]);
     if (body.status === 'suspended') await sessions.destroyUserSessions(target.id);
     await audit(ctx, `admin.user_${body.status === 'active' ? 'reactivated' : 'suspended'}`, { targetType: 'user', targetId: target.id, details: { email: target.email } });
+    return { user: adminUser(u) };
+  });
+
+  // Paid verification: the founder gives (or removes) the blue check after a member pays.
+  router.post('/api/admin/users/:id/verify', founderOnly, async (ctx) => {
+    const body = await ctx.json();
+    if (typeof body.verified !== 'boolean') throw bad('verified must be true or false.');
+    const target = await loadTarget(ctx.params.id);
+    if (target.role === 'founder') throw forbidden('The founder is always verified.');
+    const u = await db.one(
+      'UPDATE users SET is_verified = $2, verified_at = CASE WHEN $2 THEN now() ELSE NULL END, updated_at = now() WHERE id = $1 RETURNING *',
+      [target.id, body.verified]
+    );
+    await audit(ctx, body.verified ? 'admin.user_verified' : 'admin.user_unverified', { targetType: 'user', targetId: target.id, details: { email: target.email } });
     return { user: adminUser(u) };
   });
 
@@ -146,6 +172,21 @@ function register(router) {
     if ('broker_access' in body) {
       if (!['founder', 'all'].includes(body.broker_access)) throw bad('broker_access must be founder or all.');
       changes.broker_access = body.broker_access;
+    }
+    if ('verification_whatsapp' in body) {
+      const raw = typeof body.verification_whatsapp === 'string' ? body.verification_whatsapp.trim() : null;
+      const v = raw === null || /[^\d+\s().-]/.test(raw) ? null : raw.replace(/[^\d+]/g, '');
+      if (v === null || (v && !/^\+?\d{9,15}$/.test(v))) throw bad('Enter a WhatsApp number with country code, like +233 24 123 4567.');
+      changes.verification_whatsapp = v;
+    }
+    if ('verification_currency' in body) {
+      if (!['GHS', 'USD', 'EUR', 'GBP', 'NGN', 'KES', 'ZAR', 'XOF'].includes(body.verification_currency)) throw bad('Choose a supported currency.');
+      changes.verification_currency = body.verification_currency;
+    }
+    if ('verification_price' in body) {
+      const n = Number(body.verification_price);
+      if (!Number.isInteger(n) || n < 0 || n > 10000) throw bad('Verification price must be a whole number.');
+      changes.verification_price = n;
     }
     if ('announcement' in body) {
       const v = typeof body.announcement === 'string' ? str(body.announcement, 240) : null;
