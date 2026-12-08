@@ -1,9 +1,11 @@
 import { api } from './api.js';
+import { getTheme, toggleTheme, onThemeChange } from './theme.js';
+import { mountAssistant, unmountAssistant } from './assistant.js';
 import { h, clear, icon, avatar, verifiedBadge, loading, errorBlock } from './ui.js';
 
 const NAV = [
   { key: 'analyse', path: '/analyse', label: 'Screenshot analysis', short: 'Analyse', icon: 'analyse' },
-  { key: 'chart', path: '/chart', label: 'Live chart', short: 'Chart', icon: 'chart' },
+  { key: 'chart', path: '/markets', label: 'Markets', short: 'Markets', icon: 'chart' },
   { key: 'dashboard', path: '/dashboard', label: 'Dashboard', short: 'Dashboard', icon: 'dashboard' },
   { key: 'journal', path: '/journal', label: 'Journal', short: 'Journal', icon: 'journal' },
   { key: 'academy', path: '/academy', label: 'Academy', short: 'Academy', icon: 'academy' },
@@ -12,7 +14,8 @@ const NAV = [
 const ROUTES = [
   { re: /^\/analyse\/([0-9a-f-]{36})$/, page: 'analyse', nav: 'analyse', title: 'Screenshot analysis', params: ['id'] },
   { re: /^\/analyse$/, page: 'analyse', nav: 'analyse', title: 'Screenshot analysis' },
-  { re: /^\/chart$/, page: 'chart', nav: 'chart', title: 'Live chart' },
+  { re: /^\/(chart|markets)$/, page: 'chart', nav: 'chart', title: 'Markets' },
+  { re: /^\/markets\/(calendar|calculator|sessions)$/, page: 'chart', nav: 'chart', title: 'Markets', params: ['tab'] },
   { re: /^\/dashboard$/, page: 'dashboard', nav: 'dashboard', title: 'Dashboard' },
   { re: /^\/journal$/, page: 'journal', nav: 'journal', title: 'Trading journal' },
   { re: /^\/academy$/, page: 'academy', nav: 'academy', title: 'Academy' },
@@ -129,6 +132,20 @@ function bottomNav(active) {
     item(byKey.journal));
 }
 
+function themeButton() {
+  const btn = h('button', { class: 'theme-btn', type: 'button' });
+  const paint = () => {
+    const light = getTheme() === 'light';
+    btn.setAttribute('aria-label', light ? 'Switch to dark mode' : 'Switch to light mode');
+    btn.title = btn.getAttribute('aria-label');
+    btn.replaceChildren(icon(light ? 'moon' : 'sun'));
+  };
+  btn.addEventListener('click', () => { toggleTheme(); paint(); });
+  const off = onThemeChange(() => (btn.isConnected ? paint() : off()));
+  paint();
+  return btn;
+}
+
 function servicePill() {
   const ai = state.services && state.services.ai;
   if (!ai) return null;
@@ -158,6 +175,7 @@ async function render() {
   // Public screens
   if (PUBLIC[path]) {
     if (state.user && path !== '/reset-password') return navigate('/analyse', { replace: true });
+    unmountAssistant();
     const mod = await loadPage(PUBLIC[path]);
     if (renderId !== state.renderId) return;
     document.title = 'TEMPOFX LIVE SIGNALS';
@@ -168,6 +186,7 @@ async function render() {
 
   if (!state.user) return navigate(`/login`, { replace: true });
   if (path === '/') return navigate('/analyse', { replace: true });
+  mountAssistant(state.user);
 
   let route = null;
   let params = {};
@@ -199,6 +218,7 @@ async function render() {
         h('span', { class: 'page-title' }, route.title),
         h('span', { class: 'spacer' }),
         h('span', { class: 'status-slot' }, servicePill()),
+        themeButton(),
         state.user.isAdmin ? h('a', { class: `top-cc ${route.nav === 'admin' ? 'active' : ''}`, href: '/admin', 'data-link': true, 'aria-label': 'Command centre' }, icon('shield')) : null,
         h('a', { class: `top-me ${route.nav === 'account' ? 'active' : ''}`, href: '/account', 'data-link': true, 'aria-label': 'Your account' }, avatar(state.user, 'sm'))),
       h('main', { id: 'main' }, content)),

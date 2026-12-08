@@ -3,8 +3,8 @@
 
 const BUY = '#22c38e';
 const SELL = '#f0506e';
-const INK = '#e8eefc';
-const MUTED = '#8c9bb5';
+const INK = 'currentColor'; // follows the light or dark theme
+const MUTED = 'currentColor';
 const GRID = '#1c2740';
 const BLUE = '#3b7bff';
 
@@ -66,15 +66,15 @@ function anatomy() {
       <rect x="${x - 22}" y="${top}" width="44" height="${bot - top}" rx="3" fill="${col}"/>
       <text x="${x}" y="222" fill="${INK}" font-size="13" font-weight="700" text-anchor="middle">${title}</text>`;
   };
-  const note = (x1, y1, x2, text, anchor = 'start') => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y1}" stroke="${MUTED}" stroke-width="1"/>
-    <text x="${anchor === 'start' ? x2 + 6 : x2 - 6}" y="${y1 + 4}" fill="${MUTED}" font-size="11.5" text-anchor="${anchor}">${text}</text>`;
+  const note = (x1, y1, x2, text, anchor = 'start') => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y1}" stroke="${MUTED}" stroke-opacity=".45" stroke-width="1"/>
+    <text x="${anchor === 'start' ? x2 + 6 : x2 - 6}" y="${y1 + 4}" fill="${MUTED}" fill-opacity=".65" font-size="11.5" text-anchor="${anchor}">${text}</text>`;
   return `<svg viewBox="0 0 340 235" role="img" xmlns="http://www.w3.org/2000/svg">
     ${part(95, BUY, 150, 70, 'Bullish candle')}
     ${note(95, 30, 55, 'High', 'end')}${note(117, 70, 140, 'Close')}${note(117, 150, 140, 'Open')}${note(95, 190, 55, 'Low', 'end')}
     ${part(250, SELL, 70, 150, 'Bearish candle')}
     ${note(272, 70, 290, 'Open')}${note(272, 150, 290, 'Close')}
-    <text x="185" y="112" fill="${MUTED}" font-size="11.5" text-anchor="middle">Body</text>
-    <text x="185" y="48" fill="${MUTED}" font-size="11.5" text-anchor="middle">Wick</text>
+    <text x="185" y="112" fill="${MUTED}" fill-opacity=".65" font-size="11.5" text-anchor="middle">Body</text>
+    <text x="185" y="48" fill="${MUTED}" fill-opacity=".65" font-size="11.5" text-anchor="middle">Wick</text>
   </svg>`;
 }
 

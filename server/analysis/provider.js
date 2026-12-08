@@ -306,6 +306,74 @@ async function extractStructured({ image, mime, system, schema, text }, { timeou
   throw lastErr instanceof AnalysisError ? lastErr : new AnalysisError('The screenshot could not be read. Please try again.');
 }
 
+// ---------- Text chat (the in-app TEMPOFX Assistant) ----------
+// messages: [{ role: 'user' | 'assistant', text }]. Returns the reply text.
+async function chatText({ system, messages }, { timeoutMs = 25_000 } = {}) {
+  if (config.ai.provider === 'test-fixture') {
+    if (!config.isTest) throw new AnalysisError('Assistant is misconfigured.');
+    const last = messages[messages.length - 1].text;
+    return { text: `Test reply to: ${last}`, model: 'test-fixture' };
+  }
+  const engines = config.ai.engines;
+  if (!engines.length) throw new AnalysisError('The assistant is not connected yet.');
+  let lastErr;
+  for (const engine of engines) {
+    try {
+      if (engine.provider === 'gemini') {
+        for (const model of geminiModelsFor(engine).slice(0, 2)) {
+          const body = {
+            systemInstruction: { parts: [{ text: system }] },
+            contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] })),
+            generationConfig: { maxOutputTokens: 1500, temperature: 0.5, ...(geminiState.thinking ? { thinkingConfig: { thinkingLevel: 'low' } } : {}) },
+          };
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+          let res = await post(url, { 'x-goog-api-key': engine.apiKey, 'content-type': 'application/json' }, body, timeoutMs);
+          if (!res.ok) {
+            const t = await res.text().catch(() => '');
+            if (res.status === 400 && /thinking/i.test(t)) {
+              geminiState.thinking = false;
+              delete body.generationConfig.thinkingConfig;
+              res = await post(url, { 'x-goog-api-key': engine.apiKey, 'content-type': 'application/json' }, body, timeoutMs);
+              if (!res.ok) { lastErr = commonError(engine, res.status, await res.text().catch(() => '')); continue; }
+            } else {
+              lastErr = commonError(engine, res.status, t);
+              if (lastErr.retryable || res.status === 404) continue;
+              throw lastErr;
+            }
+          }
+          const data = await res.json();
+          const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+          const text = parts.filter((x) => typeof x.text === 'string' && !x.thought).map((x) => x.text).join('').trim();
+          if (text) return { text, model };
+          lastErr = new AnalysisError('The assistant could not answer that. Please rephrase.', { retryable: true });
+        }
+        continue;
+      }
+      if (engine.provider === 'openai') {
+        const res = await post('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${engine.apiKey}`, 'content-type': 'application/json' }, {
+          model: engine.model,
+          messages: [{ role: 'system', content: system }, ...messages.map((m) => ({ role: m.role, content: m.text }))],
+        }, timeoutMs);
+        if (!res.ok) throw commonError(engine, res.status, await res.text().catch(() => ''));
+        const data = await res.json();
+        return { text: String(data.choices[0].message.content || '').trim(), model: engine.model };
+      }
+      if (engine.provider === 'anthropic') {
+        const res = await post('https://api.anthropic.com/v1/messages', { 'x-api-key': engine.apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, {
+          model: engine.model, max_tokens: 1200, system,
+          messages: messages.map((m) => ({ role: m.role, content: m.text })),
+        }, timeoutMs);
+        if (!res.ok) throw commonError(engine, res.status, await res.text().catch(() => ''));
+        const data = await res.json();
+        return { text: (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('').trim(), model: engine.model };
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof AnalysisError ? lastErr : new AnalysisError('The assistant is busy right now. Please try again in a minute.', { retryable: true });
+}
+
 // A tiny text-only request made at start-up for each engine, so the founder console shows whether every key works.
 async function probe() {
   const results = [];
@@ -345,6 +413,7 @@ function startHealthChecks(onResult) {
 
 module.exports = {
   analyseAll,
+  chatText,
   extractStructured,
   startHealthChecks,
   modelHealth,

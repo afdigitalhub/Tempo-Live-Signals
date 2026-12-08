@@ -139,7 +139,11 @@ function register(router) {
   // Private files: only the owner can ever download them.
   router.get('/api/files/:id', requireUser, async (ctx) => {
     if (!UUID_RE.test(ctx.params.id)) throw notFound();
-    const f = await db.one('SELECT mime, data FROM files WHERE id = $1 AND owner_id = $2', [ctx.params.id, ctx.user.id]);
+    // Your own files, or anyone's current profile photo (profile photos are meant to be seen; charts and journals stay private).
+    const f = await db.one(
+      `SELECT mime, data FROM files WHERE id = $1
+          AND (owner_id = $2 OR (purpose = 'avatar' AND EXISTS (SELECT 1 FROM users WHERE avatar_file_id = files.id)))`,
+      [ctx.params.id, ctx.user.id]);
     if (!f) throw notFound();
     ctx.file = { type: f.mime, data: f.data };
   });

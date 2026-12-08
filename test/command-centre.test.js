@@ -122,3 +122,32 @@ test('the tour video is served in pieces so phones can play it', async () => {
   const bad = await fetch(`${srv.base}/media/tempofx-intro.mp4`, { headers: { Range: 'bytes=999999999-' } });
   assert.equal(bad.status, 416);
 });
+
+test('every member sees the founder with the blue check and online status, and profile photos', async () => {
+  await founder.get('/api/presence');
+  const f = (await member.get('/api/founder')).data.founder;
+  assert.equal(f.displayName, 'TEMPOFX');
+  assert.equal(f.isVerified, true);
+  assert.equal(f.online, true);
+  assert.equal(f.email, undefined, 'the founder\'s email is never shared');
+  // Profile photos are visible to members; other files stay private.
+  const { fakePng } = require('./fixtures');
+  const up = await founder.upload('/api/profile/avatar', fakePng());
+  assert.equal(up.status, 200, JSON.stringify(up.data));
+  const photo = (await member.get('/api/founder')).data.founder.avatarUrl;
+  assert.ok(photo);
+  assert.equal((await member.raw('GET', photo)).status, 200, 'members can see the founder\'s photo');
+  assert.equal((await client(srv.base).raw('GET', photo)).status, 401, 'signed-out visitors cannot');
+});
+
+test('the assistant answers members and checks its input', async () => {
+  const ok = await member.post('/api/assistant', { messages: [{ role: 'user', text: 'What does WAIT mean?' }] });
+  assert.equal(ok.status, 200);
+  assert.match(ok.data.reply, /What does WAIT mean\?/);
+  const convo = await member.post('/api/assistant', { messages: [{ role: 'assistant', text: 'Hi' }, { role: 'user', text: 'Thanks' }] });
+  assert.equal(convo.status, 200, 'a greeting from the assistant first is fine');
+  assert.equal((await member.post('/api/assistant', { messages: [] })).status, 400);
+  assert.equal((await member.post('/api/assistant', { messages: [{ role: 'user', text: '   ' }] })).status, 400);
+  assert.equal((await member.post('/api/assistant', { messages: [{ role: 'user', text: 'a' }, { role: 'assistant', text: 'b' }] })).status, 400);
+  assert.equal((await client(srv.base).post('/api/assistant', { messages: [{ role: 'user', text: 'hi' }] })).status, 401);
+});

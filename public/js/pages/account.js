@@ -1,5 +1,6 @@
 import { api } from '../api.js';
 import { installButton, isInstalled } from '../app.js';
+import { getTheme, setTheme } from '../theme.js';
 import { h, clear, icon, avatar, verifiedBadge, founderBadge, field, showFieldErrors, toast, timeAgo, loading, errorBlock, ACTIVITY_LABELS } from '../ui.js';
 
 const LEVELS = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced', professional: 'Professional' };
@@ -136,6 +137,15 @@ export async function render(root, ctx) {
       } }, 'Disconnect Exness'))));
   }).catch(() => {});
 
+  // Appearance: dark or light, remembered on this device.
+  const themeOpt = (value, label) => h('button', { type: 'button', class: `theme-opt ${value} ${getTheme() === value ? 'on' : ''}`, 'aria-pressed': String(getTheme() === value), onclick: (e) => {
+    setTheme(value);
+    e.currentTarget.parentElement.querySelectorAll('.theme-opt').forEach((b) => { const on = b.classList.contains(value); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  } }, h('span', { class: 'theme-preview' }, h('i'), h('i'), h('i')), h('b', null, label));
+  const appearance = h('section', { class: 'panel panel-pad' },
+    h('div', { class: 'panel-head' }, h('h2', null, 'Appearance')),
+    h('div', { class: 'theme-opts' }, themeOpt('dark', 'Dark'), themeOpt('light', 'Light')));
+
   const install = h('section', { class: 'panel panel-pad install-card' },
     h('div', { class: 'panel-head' }, h('h2', null, 'Install the app')),
     isInstalled()
@@ -212,6 +222,7 @@ export async function render(root, ctx) {
       verifyCard,
       h('section', { class: 'panel panel-pad span-7' }, h('div', { class: 'panel-head' }, h('h2', null, 'Profile')), profileForm),
       h('div', { class: 'span-5', style: 'display:grid;gap:18px;align-content:start' },
+        appearance,
         h('section', { class: 'panel panel-pad' }, h('div', { class: 'panel-head' }, h('h2', null, 'Password')), pwForm),
         install,
         brokerBox,

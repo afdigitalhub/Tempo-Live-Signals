@@ -1,5 +1,6 @@
 import { api } from '../api.js';
 import { mountAccount } from './account-panel.js';
+import { founderLine } from '../assistant.js';
 import { h, clear, icon, fmtMoney, timeAgo, loading, errorBlock, founderBadge, verifiedBadge, toast } from '../ui.js';
 
 function equityChart(points) {
@@ -111,6 +112,7 @@ export async function render(root, ctx) {
         h('p', { class: 'lede' }, 'Your account, performance, analyses and results in one place. Every figure comes from your own records.'))),
     d.announcement ? h('div', { class: 'announcement' }, icon('info'), h('span', null, d.announcement)) : null,
     u.avatarUrl ? null : photoPrompt(ctx),
+    u.isFounder ? null : founderSlot(),
     h('div', { class: 'dash' }, brokerSlot, mainSlot));
   // Exness account: free screenshot sync (or live data if a live connection exists).
   return mountAccount(brokerSlot, { onChange: refreshMain });
@@ -137,4 +139,13 @@ function photoPrompt(ctx) {
     }
   });
   return card;
+}
+
+// The founder's live status: photo, blue check and whether they are online now.
+function founderSlot() {
+  const slot = h('div');
+  api.get('/api/founder').then((r) => {
+    if (r.founder) clear(slot, h('div', { class: 'founder-strip' }, founderLine(r.founder), h('span', { class: 'muted' }, 'Questions? Tap Ask')));
+  }).catch(() => {});
+  return slot;
 }
