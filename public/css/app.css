@@ -616,3 +616,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .help summary { cursor: pointer; display: flex; gap: 8px; align-items: center; font-weight: 700; font-size: 14px; color: #c6d1e4; list-style: none; }
 .help summary svg { width: 18px; height: 18px; color: var(--cyan); }
 @media (max-width: 860px) { .sync-meta { justify-items: start; } }
+
+.sync-item { border: 1px solid var(--line-soft); border-radius: 14px; padding: 14px; display: grid; gap: 12px; background: var(--abyss); }
+.sync-item-head { display: flex; gap: 12px; align-items: center; }
+.sync-thumb { width: 44px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line-soft); flex: none; }

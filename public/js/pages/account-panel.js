@@ -25,44 +25,58 @@ async function shrink(file) {
   }
 }
 
-// Shows what was read, lets the trader fix any number, then saves.
-function confirmSheet(snap, onSaved) {
-  const d = snap.data;
-  const cur = d.account.currency || '';
-  const inputs = {};
-  const numField = (group, key, label, value) => {
+// Shows what was read from every screenshot, lets the trader fix any number, then saves them all together.
+function confirmSheet(snaps, onSaved) {
+  const edits = []; // [{ id, inputs: { 'account.balance': input, ... } }]
+  const numField = (store, group, key, label, value) => {
     const i = h('input', { class: 'input', type: 'number', step: 'any', inputmode: 'decimal', value: value === null || value === undefined ? '' : String(value) });
-    inputs[`${group}.${key}`] = i;
+    store[`${group}.${key}`] = i;
     return h('label', { class: 'field' }, h('span', null, label), i);
   };
-  const isTrade = d.screen === 'trade';
-  const fields = isTrade
-    ? [h('div', { class: 'form-row' }, numField('account', 'balance', 'Balance', d.account.balance), numField('account', 'equity', 'Equity', d.account.equity)),
-       h('div', { class: 'form-row' }, numField('account', 'freeMargin', 'Free margin', d.account.freeMargin), numField('account', 'marginLevel', 'Margin level (%)', d.account.marginLevel))]
-    : [h('div', { class: 'form-row' }, numField('summary', 'deposit', 'Total deposits', d.summary.deposit), numField('summary', 'withdrawal', 'Total withdrawals', d.summary.withdrawal)),
-       h('div', { class: 'form-row' }, numField('summary', 'profit', 'Trading profit', d.summary.profit), numField('summary', 'balance', 'Balance', d.summary.balance))];
+  const screenName = { trade: 'Trade screen', history: 'History screen', other: 'Not an MT5 screen' };
+  const usable = snaps.filter((s) => s.data.screen !== 'other');
 
-  const list = isTrade ? d.positions : d.closedTrades;
-  const save = h('button', { class: 'btn btn-primary', type: 'button' }, 'Save to my dashboard');
-  const discard = h('button', { class: 'btn btn-ghost', type: 'button' }, 'Discard');
-  const sheet = h('div', { class: 'form' },
-    h('div', { class: 'sheet-head' }, h('h2', null, isTrade ? 'Check your account' : 'Check your history'), h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close', onclick: () => close() }, icon('x'))),
-    d.screen === 'other'
-      ? h('div', { class: 'alert alert-error' }, d.note || 'This does not look like the MT5 Trade or History screen. Please upload one of those.')
-      : h('p', { class: 'muted' }, 'Here is what TEMPOFX read from your screenshot. Correct any number that is wrong, then save.'),
-    d.warnings.length ? h('div', { class: 'alert alert-info' }, d.warnings.join(' ')) : null,
-    d.screen !== 'other' ? fields : null,
-    list.length
-      ? h('div', null,
-          h('h3', { style: 'margin:6px 0 8px' }, isTrade ? `Running trades (${list.length})` : `Closed trades to add to your journal (${list.length})`),
-          h('div', { class: 'rows' }, list.map((t) => h('div', { class: 'row' },
+  const sections = snaps.map((snap, idx) => {
+    const d = snap.data;
+    const store = {};
+    edits.push({ id: snap.id, inputs: store, usable: d.screen !== 'other' });
+    const isTrade = d.screen === 'trade';
+    const list = isTrade ? d.positions : d.closedTrades;
+    const showAccount = isTrade && (d.account.balance !== null || d.account.equity !== null);
+    const showSummary = d.screen === 'history' && (d.summary.deposit !== null || d.summary.withdrawal !== null || d.summary.balance !== null);
+    return h('section', { class: 'sync-item' },
+      h('div', { class: 'sync-item-head' },
+        snap.imageUrl ? h('img', { src: snap.imageUrl, alt: '', class: 'sync-thumb' }) : null,
+        h('div', null, h('b', null, `Screenshot ${idx + 1}`), h('div', { class: d.screen === 'other' ? 'neg' : 'muted' }, screenName[d.screen]))),
+      d.screen === 'other' ? h('p', { class: 'muted' }, d.note || 'This will be skipped.') : null,
+      d.warnings.length && d.screen !== 'other' ? h('div', { class: 'alert alert-info' }, d.warnings.join(' ')) : null,
+      showAccount ? [
+        h('div', { class: 'form-row' }, numField(store, 'account', 'balance', 'Balance', d.account.balance), numField(store, 'account', 'equity', 'Equity', d.account.equity)),
+        h('div', { class: 'form-row' }, numField(store, 'account', 'freeMargin', 'Free margin', d.account.freeMargin), numField(store, 'account', 'marginLevel', 'Margin level (%)', d.account.marginLevel)),
+      ] : null,
+      showSummary ? [
+        h('div', { class: 'form-row' }, numField(store, 'summary', 'deposit', 'Total deposits', d.summary.deposit), numField(store, 'summary', 'withdrawal', 'Total withdrawals', d.summary.withdrawal)),
+        h('div', { class: 'form-row' }, numField(store, 'summary', 'profit', 'Trading profit', d.summary.profit), numField(store, 'summary', 'balance', 'Balance', d.summary.balance)),
+      ] : null,
+      list.length
+        ? h('div', { class: 'rows' }, list.map((t) => h('div', { class: 'row' },
             h('span', { class: `decision ${t.side}` }, t.side),
             h('span', { class: 'grow' }, h('span', { class: 'title' }, `${t.symbol}${t.volume ? ` · ${t.volume} lot` : ''}`),
-              h('span', { class: 'meta' }, `${t.openPrice ? fmtPrice(t.openPrice) : '—'} → ${fmtPrice(isTrade ? t.currentPrice : t.closePrice) || '—'}`)),
-            h('b', { class: t.profit > 0 ? 'pos' : t.profit < 0 ? 'neg' : '' }, signed(t.profit, ''))))))
-      : (isTrade ? h('p', { class: 'muted' }, 'No running trades on this screenshot.') : null),
-    snap.imageUrl ? h('details', { class: 'help' }, h('summary', null, icon('image'), 'See your screenshot'), h('img', { src: snap.imageUrl, alt: 'Your MT5 screenshot', class: 'sync-shot' })) : null,
-    h('div', { class: 'form-actions sheet-actions' }, d.screen !== 'other' ? save : null, discard));
+              h('span', { class: 'meta' }, `${isTrade ? 'Running' : 'Closed'} · ${t.openPrice ? fmtPrice(t.openPrice) : '—'} → ${fmtPrice(isTrade ? t.currentPrice : t.closePrice) || '—'}`)),
+            h('b', { class: t.profit > 0 ? 'pos' : t.profit < 0 ? 'neg' : '' }, signed(t.profit, '')))))
+        : (d.screen !== 'other' ? h('p', { class: 'muted' }, isTrade ? 'No running trades on this screenshot.' : 'No closed trades on this screenshot.') : null));
+  });
+
+  const counts = { trades: snaps.reduce((n, s) => n + (s.data.screen === 'history' ? s.data.closedTrades.length : 0), 0) };
+  const save = h('button', { class: 'btn btn-primary', type: 'button', disabled: !usable.length }, usable.length > 1 ? `Save all ${usable.length} to my dashboard` : 'Save to my dashboard');
+  const discard = h('button', { class: 'btn btn-ghost', type: 'button' }, 'Discard');
+  const sheet = h('div', { class: 'form' },
+    h('div', { class: 'sheet-head' }, h('h2', null, snaps.length > 1 ? `Check your ${snaps.length} screenshots` : 'Check your account'), h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close', onclick: () => close() }, icon('x'))),
+    h('p', { class: 'muted' }, usable.length
+      ? `Here is what TEMPOFX read. Correct any number that is wrong, then save.${counts.trades ? ` ${counts.trades} closed trade${counts.trades === 1 ? '' : 's'} will go into your journal (duplicates are skipped).` : ''}`
+      : 'None of these look like the MT5 Trade or History screen. Please upload those screens.'),
+    sections,
+    h('div', { class: 'form-actions sheet-actions' }, save, discard));
 
   const backdrop = h('div', { class: 'sheet-backdrop modal' }, h('div', { class: 'sheet wide' }, h('div', { class: 'grip' }), sheet));
   document.body.append(backdrop);
@@ -72,18 +86,22 @@ function confirmSheet(snap, onSaved) {
     document.body.style.overflow = '';
   }
   discard.addEventListener('click', async () => {
-    await api.del(`/api/account-sync/${snap.id}`).catch(() => {});
+    await Promise.all(snaps.map((s) => api.del(`/api/account-sync/${s.id}`).catch(() => {})));
     close();
   });
   save.addEventListener('click', async () => {
     save.disabled = true;
-    const body = { account: {}, summary: {} };
-    for (const [k, i] of Object.entries(inputs)) {
-      const [g, f] = k.split('.');
-      body[g][f] = i.value === '' ? null : Number(i.value);
-    }
+    const items = edits.filter((e) => e.usable).map((e) => {
+      const item = { id: e.id, account: {}, summary: {} };
+      for (const [k, i] of Object.entries(e.inputs)) {
+        const [g, f] = k.split('.');
+        item[g][f] = i.value === '' ? null : Number(i.value);
+      }
+      return item;
+    });
     try {
-      const r = await api.post(`/api/account-sync/${snap.id}/confirm`, body);
+      const r = await api.post('/api/account-sync/confirm-batch', { items });
+      await Promise.all(edits.filter((e) => !e.usable).map((e) => api.del(`/api/account-sync/${e.id}`).catch(() => {})));
       toast(r.imported ? `Saved. ${r.imported} closed trade${r.imported === 1 ? '' : 's'} added to your journal.` : 'Saved to your dashboard.', 'ok');
       close();
       onSaved();
@@ -94,26 +112,48 @@ function confirmSheet(snap, onSaved) {
   });
 }
 
-function uploadButton(onDone, label = 'Update from MT5 screenshot', cls = 'btn btn-primary') {
-  const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/*', hidden: true });
-  const btn = h('button', { class: cls, type: 'button', onclick: () => input.click() }, icon('upload'), label);
+const MAX_FILES = 5;
+
+function uploadButton(onDone, label = 'Update from MT5 screenshots', cls = 'btn btn-primary') {
+  const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/*', multiple: true, hidden: true });
+  const text = h('span', null, label);
+  const btn = h('button', { class: cls, type: 'button', onclick: () => input.click() }, icon('upload'), text);
   input.addEventListener('change', async () => {
-    const f = input.files[0];
+    let files = [...input.files];
     input.value = '';
-    if (!f) return;
-    btn.disabled = true;
-    const old = btn.lastChild.textContent;
-    btn.lastChild.textContent = 'Reading your screenshot…';
-    try {
-      const blob = await shrink(f);
-      const r = await api.upload('/api/account-sync', blob);
-      confirmSheet(r.snapshot, onDone);
-    } catch (err) {
-      toast(err.message, 'error');
-    } finally {
-      btn.disabled = false;
-      btn.lastChild.textContent = old;
+    if (!files.length) return;
+    if (files.length > MAX_FILES) {
+      toast(`Up to ${MAX_FILES} screenshots at a time. The first ${MAX_FILES} will be read.`);
+      files = files.slice(0, MAX_FILES);
     }
+    btn.disabled = true;
+    const snaps = [];
+    const failed = [];
+    let done = 0;
+    const show = () => { text.textContent = files.length > 1 ? `Reading ${Math.min(done + 1, files.length)} of ${files.length}…` : 'Reading your screenshot…'; };
+    show();
+    // Two at a time: fast, without overloading the reading engine.
+    const queue = files.map((f, i) => ({ f, i }));
+    const results = new Array(files.length);
+    const worker = async () => {
+      while (queue.length) {
+        const { f, i } = queue.shift();
+        try {
+          const blob = await shrink(f);
+          results[i] = (await api.upload('/api/account-sync', blob)).snapshot;
+        } catch (err) {
+          failed.push(`Screenshot ${i + 1}: ${err.message}`);
+        }
+        done += 1;
+        show();
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    results.forEach((r) => r && snaps.push(r));
+    btn.disabled = false;
+    text.textContent = label;
+    if (failed.length) toast(failed.join(' '), 'error');
+    if (snaps.length) confirmSheet(snaps, onDone);
   });
   return h('span', null, btn, input);
 }
@@ -123,8 +163,9 @@ function emptyCard(onDone) {
     h('div', { class: 'panel-head' }, h('h2', null, 'Your Exness account')),
     h('p', { class: 'muted' }, 'Show your real balance, running trades, deposits and withdrawals here. It is free and takes one screenshot.'),
     h('ol', { class: 'sync-steps' },
-      h('li', null, h('b', null, 'Balance and running trades: '), 'in the MT5 app tap ', h('b', null, 'Trade'), ', take a screenshot, upload it here.'),
-      h('li', null, h('b', null, 'Closed trades, deposits, withdrawals: '), 'tap ', h('b', null, 'History'), ', take a screenshot, upload it here.')),
+      h('li', null, h('b', null, 'Balance and running trades: '), 'in the MT5 app tap ', h('b', null, 'Trade'), ' and take a screenshot.'),
+      h('li', null, h('b', null, 'Closed trades, deposits, withdrawals: '), 'tap ', h('b', null, 'History'), ' and take screenshots (scroll for more trades).'),
+      h('li', null, 'Tap the button below and choose ', h('b', null, 'up to 5 screenshots'), ' at once.')),
     h('div', { style: 'margin-top:16px' }, uploadButton(onDone)));
 }
 
@@ -144,7 +185,7 @@ function accountView(latest, onDone) {
           h('div', { class: 'pnl-sub' }, t ? 'Equity (balance plus open trades)' : 'Balance')),
         h('div', { class: 'sync-meta' },
           h('span', { class: 'status-pill' }, h('span', { class: 'dot warn' }), `From your screenshot · ${timeAgo(at)}`),
-          uploadButton(onDone, 'Update', 'btn btn-primary btn-sm'))),
+          uploadButton(onDone, 'Update (up to 5)', 'btn btn-primary btn-sm'))),
       h('div', { class: 'kpis' },
         h('div', { class: 'kpi' }, h('span', null, 'Balance'), h('b', null, t ? money(t.account.balance, cur) : money(hs.summary.balance, cur))),
         h('div', { class: 'kpi' }, h('span', null, 'Open trades P/L'), h('b', { class: open > 0 ? 'pos' : open < 0 ? 'neg' : '' }, t ? signed(open, cur) : '—')),

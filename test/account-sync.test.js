@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeReading, parseMt5Time } = require('../server/routes/account-sync');
+const { normalizeReading, parseMt5Time, mergeReadings } = require('../server/routes/account-sync');
 const { resetDatabase, startServer, client } = require('./helpers');
 const { fakePng } = require('./fixtures');
 
@@ -54,6 +54,16 @@ test('withdrawals are stored as positive amounts; other screens are flagged', ()
   assert.equal(d.summary.deposit, 100);
   assert.equal(d.closedTrades.length, 2);
   assert.match(normalizeReading({ ...historyScreen, screen: 'other' }).warnings[0], /does not look like/);
+});
+
+test('several readings of the same screen are merged without duplicates', () => {
+  const a = normalizeReading(tradeScreen);
+  const b = normalizeReading({ ...tradeScreen, account: { ...tradeScreen.account, balance: null },
+    positions: [tradeScreen.positions[0], { ...tradeScreen.positions[0], symbol: 'BTCUSDm', open_price: 91000, current_price: 91200, profit: 2 }] });
+  const m = mergeReadings([a, b]);
+  assert.equal(m.positions.length, 2, 'the same trade on two screenshots counts once');
+  assert.equal(m.account.balance, 9.94, 'a missing number is filled from the other screenshot');
+  assert.equal(m.mergedFrom, 2);
 });
 
 let srv;
@@ -126,4 +136,35 @@ test('a reading failure is reported clearly and stores nothing', async () => {
   const up = await me.upload('/api/account-sync', fakePng());
   assert.equal(up.status, 502);
   assert.match(up.data.error.message, /busy/);
+});
+
+test('up to 5 screenshots are saved together: same screens merge, closed trades never double', async () => {
+  const u = client(srv.base);
+  await u.post('/api/auth/register', { displayName: 'Batch Trader', email: 'batch@test.dev', password: PW });
+  const read = async (fixture) => { srv.setFixture({ __account: fixture }); return (await u.upload('/api/account-sync', fakePng())).data.snapshot; };
+  const t1 = await read(tradeScreen);
+  const t2 = await read({ ...tradeScreen, positions: [tradeScreen.positions[0], { ...tradeScreen.positions[0], symbol: 'BTCUSDm', open_price: 91000, current_price: 91200, profit: 2 }] });
+  const h1 = await read(historyScreen);
+  const h2 = await read({ ...historyScreen, summary: { ...historyScreen.summary, deposit: null, withdrawal: null },
+    closed_trades: [historyScreen.closed_trades[1], { symbol: 'GBPUSDm', side: 'BUY', volume: 0.02, open_price: 1.27, close_price: 1.275, profit: 10, open_time: '2026.12.07 08:00:00', close_time: '2026.12.07 09:00:00' }] });
+
+  const tooMany = await u.post('/api/account-sync/confirm-batch', { items: [1, 2, 3, 4, 5, 6].map(() => ({ id: t1.id })) });
+  assert.equal(tooMany.status, 400);
+
+  const ok = await u.post('/api/account-sync/confirm-batch', { items: [
+    { id: t1.id, account: { balance: 10 } }, { id: t2.id }, { id: h1.id }, { id: h2.id },
+  ] });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.equal(ok.data.imported, 3, 'EURUSD appears on both history screenshots but is saved once');
+
+  const latest = (await u.get('/api/account-sync/latest')).data;
+  assert.equal(latest.trade.data.positions.length, 2);
+  assert.equal(latest.trade.data.account.balance, 10, 'the trader\'s correction is kept');
+  assert.equal(latest.history.data.summary.deposit, 100);
+  assert.equal(latest.history.data.closedTrades.length, 3);
+  assert.equal(latest.saved, 2, 'one saved picture per screen; the others are merged into it');
+  assert.equal((await u.get('/api/journal')).data.total, 3);
+
+  // Saving the same readings again is refused; nothing doubles.
+  assert.equal((await u.post('/api/account-sync/confirm-batch', { items: [{ id: t1.id }] })).status, 404);
 });
