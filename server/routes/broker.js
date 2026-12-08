@@ -12,7 +12,7 @@ const { cashflows, closedTrades, sessionOf } = require('../broker/sync');
 // Live readings are cached for a few seconds so many open tabs do not overload the broker connection.
 const liveCache = new Map();
 const LIVE_TTL_MS = 4000;
-const syncing = new Set();
+const syncing = new Map(); // account id -> running import, so parallel requests share one import
 
 async function canUse(user) {
   if (!config.metaapi.token) return false;
@@ -48,9 +48,14 @@ async function refreshStatus(acc) {
 }
 
 // Downloads new deals, stores them, and writes closed trades into the journal.
-async function syncAccount(acc) {
-  if (syncing.has(acc.id)) return { skipped: true };
-  syncing.add(acc.id);
+function syncAccount(acc) {
+  if (syncing.has(acc.id)) return syncing.get(acc.id);
+  const run = doSync(acc).finally(() => syncing.delete(acc.id));
+  syncing.set(acc.id, run);
+  return run;
+}
+
+async function doSync(acc) {
   try {
     const from = acc.last_sync_at ? new Date(new Date(acc.last_sync_at).getTime() - 3 * 86400_000) : new Date('2010-01-01T00:00:00Z');
     const to = new Date(Date.now() + 3600_000);
@@ -86,8 +91,6 @@ async function syncAccount(acc) {
   } catch (err) {
     await db.query('UPDATE broker_accounts SET last_error = $2, updated_at = now() WHERE id = $1', [acc.id, err.message]);
     throw err;
-  } finally {
-    syncing.delete(acc.id);
   }
 }
 
