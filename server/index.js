@@ -20,6 +20,7 @@ require('./routes/analyses').register(router);
 require('./routes/broker').register(router);
 require('./routes/journal').register(router);
 require('./routes/account-sync').register(router);
+require('./routes/academy').register(router);
 require('./routes/admin').register(router);
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');

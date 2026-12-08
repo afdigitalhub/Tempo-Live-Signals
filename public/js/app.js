@@ -6,6 +6,7 @@ const NAV = [
   { key: 'chart', path: '/chart', label: 'Live chart', short: 'Chart', icon: 'chart' },
   { key: 'dashboard', path: '/dashboard', label: 'Dashboard', short: 'Dashboard', icon: 'dashboard' },
   { key: 'journal', path: '/journal', label: 'Journal', short: 'Journal', icon: 'journal' },
+  { key: 'academy', path: '/academy', label: 'Academy', short: 'Academy', icon: 'academy' },
 ];
 
 const ROUTES = [
@@ -14,6 +15,8 @@ const ROUTES = [
   { re: /^\/chart$/, page: 'chart', nav: 'chart', title: 'Live chart' },
   { re: /^\/dashboard$/, page: 'dashboard', nav: 'dashboard', title: 'Dashboard' },
   { re: /^\/journal$/, page: 'journal', nav: 'journal', title: 'Trading journal' },
+  { re: /^\/academy$/, page: 'academy', nav: 'academy', title: 'Academy' },
+  { re: /^\/academy\/([a-z0-9-]{2,60})$/, page: 'academy', nav: 'academy', title: 'Academy', params: ['lesson'] },
   { re: /^\/account$/, page: 'account', nav: 'account', title: 'Account' },
   { re: /^\/admin$/, page: 'admin', nav: 'admin', title: 'Founder console', admin: true },
 ];
@@ -89,6 +92,7 @@ async function loadPage(name) {
     dashboard: () => import('./pages/dashboard.js'),
     chart: () => import('./pages/chart.js'),
     journal: () => import('./pages/journal.js'),
+    academy: () => import('./pages/academy.js'),
     account: () => import('./pages/account.js'),
     admin: () => import('./pages/admin.js'),
   };
@@ -121,8 +125,8 @@ function bottomNav(active) {
     item(byKey.dashboard),
     item(byKey.chart),
     h('a', { class: `bn-item bn-analyse ${active === 'analyse' ? 'active' : ''}`, href: '/analyse', 'data-link': true }, h('span', { class: 'fab' }, icon('analyse')), 'Analyse'),
-    item(byKey.journal),
-    item({ key: 'account', path: '/account', short: 'Account', icon: 'account' }));
+    item(byKey.academy),
+    item(byKey.journal));
 }
 
 function servicePill() {
@@ -194,7 +198,8 @@ async function render() {
           h('span', { class: 'brand-name' }, h('b', null, 'TEMPOFX'), h('small', null, 'Live signals'))),
         h('span', { class: 'page-title' }, route.title),
         h('span', { class: 'spacer' }),
-        h('span', { class: 'status-slot' }, servicePill())),
+        h('span', { class: 'status-slot' }, servicePill()),
+        h('a', { class: `top-me ${route.nav === 'account' ? 'active' : ''}`, href: '/account', 'data-link': true, 'aria-label': 'Your account' }, avatar(state.user, 'sm'))),
       h('main', { id: 'main' }, content)),
     bottomNav(route.nav));
   clear(root, shell);
