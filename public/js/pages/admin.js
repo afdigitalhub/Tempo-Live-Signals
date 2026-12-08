@@ -37,7 +37,7 @@ async function overview(el) {
               ? [svc('AI analysis brain', false, 'No AI connected. Add a key on Render.')]
               : !o.health.engineCheck || !o.health.engineCheck.engines
                 ? [svc('AI analysis brain', true, `Connected: ${s.ai.engines.join(', ')}. Start-up check still running.`)]
-                : o.health.engineCheck.engines.map((e) => svc(e.label, e.ok, e.ok ? `Connected and working (${e.model}${e.ms ? `, answered in ${(e.ms / 1000).toFixed(1)} s` : ''}).` : `Key added, but the check failed: ${e.reason}`))),
+                : o.health.engineCheck.engines.map((e) => svc(e.label, e.ok, e.ok ? `Connected and working (${e.model}${e.ms ? `, recent answers in ${(e.ms / 1000).toFixed(1)} s` : ''}).${e.note ? ` ${e.note}.` : ''}` : `${e.reason}`))),
             svc('Market data', s.marketData.configured, s.marketData.configured ? `Connected (${s.marketData.provider}).` : 'Not connected yet. Needed for the live chart.'),
             svc('Password reset emails', s.email.configured, s.email.configured ? 'Connected.' : 'Not connected. Use "Reset link" on a member to help them.'),
             svc('Server', true, `Up for ${Math.round(o.health.uptimeSeconds / 60)} minutes, using ${o.health.memoryMb} MB of memory.`)))));

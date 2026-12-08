@@ -48,7 +48,11 @@ function commonError(engine, status, text) {
     return new AnalysisError(`${engine.label} rejected the server key. The founder needs to check it.`);
   }
   if (status === 404) return new AnalysisError(`${engine.label}: the model name is not available. The founder needs to check it.`);
-  if (status === 429) return new AnalysisError('The analysis service has reached its limit for now. Please try again in a few minutes.', { retryable: true });
+  if (status === 429) {
+    const e = new AnalysisError('The analysis service has reached its limit for now. Please try again in a few minutes.', { retryable: true });
+    e.quota = /quota|per day|PerDay|exceeded/i.test(text);
+    return e;
+  }
   if (status === 529 || status >= 500) return new AnalysisError('The analysis service is busy right now. Please try again in a minute.', { retryable: true });
   return new AnalysisError('The analysis service could not process this image.');
 }
@@ -64,34 +68,65 @@ const geminiState = { format: 0, thinking: true };
 
 // Google models tried in order of preference. The brain checks them regularly and uses the fastest
 // one that is answering, so a slow or busy model never blocks analyses.
-const GEMINI_CANDIDATES = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite'];
+const GEMINI_CANDIDATES = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'];
 const modelHealth = new Map(); // model -> { ok, ms, at }
 
-function geminiModelsFor(engine) {
-  // Preference order = quality order (the configured model first, the lighter "lite" model last).
+// Google resets free daily allowances at midnight Pacific time.
+function nextQuotaReset(now = Date.now()) {
+  const pt = new Date(new Date(now).toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }));
+  const msToMidnight = (24 * 60 - (pt.getHours() * 60 + pt.getMinutes())) * 60000 - pt.getSeconds() * 1000;
+  return now + msToMidnight + 60000;
+}
+const usable = (m) => {
+  const hl = modelHealth.get(m);
+  if (!hl) return true;
+  if (hl.missing) return false;
+  if (hl.exhaustedUntil && hl.exhaustedUntil > Date.now()) return false;
+  return true;
+};
+
+function geminiModelsFor(engine, { preferLight = false } = {}) {
+  // Preference order = quality order (the configured model first, the lighter "lite" models last).
+  let list = [...new Set([engine.model, ...GEMINI_CANDIDATES])].filter(usable);
+  if (preferLight) list = [...list.filter((m) => /lite/.test(m)), ...list.filter((m) => !/lite/.test(m))];
+  const speed = (m) => (modelHealth.get(m) && modelHealth.get(m).answerMs) || null;
+  const known = list.filter((m) => speed(m) !== null);
+  const fastest = known.length ? Math.min(...known.map(speed)) : 0;
+  // A stronger model is preferred unless real answers show it is clearly slower (more than 6 seconds behind).
+  const slow = list.filter((m) => speed(m) !== null && speed(m) > fastest + 6000);
+  const struggling = list.filter((m) => modelHealth.get(m) && modelHealth.get(m).failedAt && Date.now() - modelHealth.get(m).failedAt < 10 * 60 * 1000);
+  return [...list.filter((m) => !slow.includes(m) && !struggling.includes(m)), ...slow.filter((m) => !struggling.includes(m)), ...struggling];
+}
+
+function allModelsExhausted(engine) {
   const list = [...new Set([engine.model, ...GEMINI_CANDIDATES])];
-  const healthy = list.filter((m) => modelHealth.get(m)?.ok);
-  const fastest = healthy.length ? Math.min(...healthy.map((m) => modelHealth.get(m).ms)) : 0;
-  // A stronger model is preferred unless it is clearly slower (more than 4 seconds behind the fastest).
-  const preferred = healthy.filter((m) => modelHealth.get(m).ms <= fastest + 4000);
-  const slower = healthy.filter((m) => !preferred.includes(m));
-  const unknown = list.filter((m) => !modelHealth.has(m));
-  const failing = list.filter((m) => modelHealth.has(m) && !modelHealth.get(m).ok);
-  return [...preferred, ...slower, ...unknown, ...failing];
+  const resets = list.map((m) => modelHealth.get(m)).filter((h) => h && h.exhaustedUntil && h.exhaustedUntil > Date.now()).map((h) => h.exhaustedUntil);
+  return list.filter(usable).length === 0 && resets.length ? Math.min(...resets) : null;
+}
+
+function noteModelError(model, err) {
+  const hl = modelHealth.get(model) || {};
+  if (err && err.quota) modelHealth.set(model, { ...hl, exhaustedUntil: nextQuotaReset(), reason: 'Free daily limit reached' });
+  else if (err && /model name/.test(err.message)) modelHealth.set(model, { ...hl, missing: true, reason: 'Not available to this key' });
+  else modelHealth.set(model, { ...hl, failedAt: Date.now(), reason: err ? err.message : 'failed' });
+}
+function noteModelSuccess(model, ms) {
+  const hl = modelHealth.get(model) || {};
+  modelHealth.set(model, { ...hl, ok: true, answerMs: hl.answerMs ? Math.round(hl.answerMs * 0.6 + ms * 0.4) : ms, failedAt: null, exhaustedUntil: null, at: Date.now() });
 }
 
 async function pingGemini(engine, model, timeoutMs = 15_000) {
+  // Reads the model's details: confirms the key works and the model exists, without using any of the daily allowance.
   const started = Date.now();
   try {
-    const res = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      { 'x-goog-api-key': engine.apiKey, 'content-type': 'application/json' },
-      { contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }], generationConfig: { maxOutputTokens: 20 } }, timeoutMs);
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`,
+      { headers: { 'x-goog-api-key': engine.apiKey }, signal: AbortSignal.timeout(timeoutMs) });
     const text = res.ok ? '' : await res.text().catch(() => '');
-    const ok = res.ok;
-    modelHealth.set(model, { ok, ms: Date.now() - started, at: Date.now(), status: res.status, reason: ok ? null : String(text).slice(0, 120) });
-    return { model, ok, ms: Date.now() - started, status: res.status, text };
-  } catch (err) {
-    modelHealth.set(model, { ok: false, ms: Date.now() - started, at: Date.now(), reason: 'timeout' });
+    const hl = modelHealth.get(model) || {};
+    if (res.status === 404) modelHealth.set(model, { ...hl, missing: true, reason: 'Not available to this key' });
+    else if (res.ok) modelHealth.set(model, { ...hl, ok: true, missing: false, at: Date.now() });
+    return { model, ok: res.ok, ms: Date.now() - started, status: res.status, text };
+  } catch {
     return { model, ok: false, ms: Date.now() - started, reason: 'timeout' };
   }
 }
@@ -146,6 +181,36 @@ async function geminiRequest(engine, parts, timeoutMs, model = engine.model, tas
   throw new AnalysisError('The analysis service could not process this image.');
 }
 
+// Tries the best usable Google model, moving on instantly when one is out of today's allowance or missing,
+// and at most once when one is slow or busy.
+async function withGeminiModels(engine, run, { preferLight = false } = {}) {
+  let lastErr;
+  let slowTries = 0;
+  for (const model of geminiModelsFor(engine, { preferLight })) {
+    const started = Date.now();
+    try {
+      const out = await run(model);
+      noteModelSuccess(model, Date.now() - started);
+      return out;
+    } catch (err) {
+      lastErr = err;
+      if (!(err instanceof AnalysisError)) throw err;
+      noteModelError(model, err);
+      if (err.quota || /model name/.test(err.message)) continue;
+      if (err.retryable && slowTries < 1) { slowTries += 1; continue; }
+      throw err;
+    }
+  }
+  const reset = allModelsExhausted(engine);
+  if (reset) {
+    const at = new Date(reset).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+    const e = new AnalysisError(`TEMPOFX has used today's free AI allowance. It refreshes at ${at} GMT. Please try again then.`, { retryable: false });
+    e.dailyLimit = true;
+    throw e;
+  }
+  throw lastErr || new AnalysisError('The analysis service is busy right now. Please try again in a minute.', { retryable: true });
+}
+
 // ---------- OpenAI (ChatGPT) ----------
 async function openaiAnalyse(engine, { image, mime, hints }, timeoutMs) {
   const res = await post('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${engine.apiKey}`, 'content-type': 'application/json' }, {
@@ -189,22 +254,11 @@ async function anthropicAnalyse(engine, { image, mime, hints }, timeoutMs) {
 async function runEngine(engine, args, timeoutMs) {
   if (engine.provider === 'gemini') {
     const parts = [{ inlineData: { mimeType: args.mime, data: args.image.toString('base64') } }, { text: userPrompt(args.hints) }];
-    const models = geminiModelsFor(engine).slice(0, 2);
-    let lastErr;
-    for (const model of models) {
-      try {
-        const raw = await geminiRequest(engine, parts, timeoutMs, model);
-        args.usedModel = model;
-        return raw;
-      } catch (err) {
-        lastErr = err;
-        // Switch to the next model only when this one is stuck, busy or unavailable.
-        const switchable = err instanceof AnalysisError && (err.retryable || /model name/.test(err.message));
-        modelHealth.set(model, { ok: false, ms: timeoutMs, at: Date.now(), reason: err.message });
-        if (!switchable) throw err;
-      }
-    }
-    throw lastErr;
+    return withGeminiModels(engine, async (model) => {
+      const raw = await geminiRequest(engine, parts, timeoutMs, model);
+      args.usedModel = model;
+      return raw;
+    });
   }
   if (engine.provider === 'openai') return openaiAnalyse(engine, args, timeoutMs);
   if (engine.provider === 'anthropic') return anthropicAnalyse(engine, args, timeoutMs);
@@ -263,16 +317,7 @@ async function extractStructured({ image, mime, system, schema, text }, { timeou
     try {
       if (engine.provider === 'gemini') {
         const parts = [{ inlineData: { mimeType: mime, data: image.toString('base64') } }, { text }];
-        for (const model of geminiModelsFor(engine).slice(0, 2)) {
-          try {
-            return { raw: await geminiRequest(engine, parts, timeoutMs, model, task), model };
-          } catch (err) {
-            lastErr = err;
-            if (!(err instanceof AnalysisError) || !(err.retryable || /model name/.test(err.message))) throw err;
-            modelHealth.set(model, { ok: false, ms: timeoutMs, at: Date.now(), reason: err.message });
-          }
-        }
-        continue;
+        return await withGeminiModels(engine, async (model) => ({ raw: await geminiRequest(engine, parts, timeoutMs, model, task), model }));
       }
       if (engine.provider === 'openai') {
         const res = await post('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${engine.apiKey}`, 'content-type': 'application/json' }, {
@@ -320,34 +365,29 @@ async function chatText({ system, messages }, { timeoutMs = 25_000 } = {}) {
   for (const engine of engines) {
     try {
       if (engine.provider === 'gemini') {
-        for (const model of geminiModelsFor(engine).slice(0, 2)) {
+        return await withGeminiModels(engine, async (model) => {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
           const body = {
             systemInstruction: { parts: [{ text: system }] },
             contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] })),
             generationConfig: { maxOutputTokens: 1500, temperature: 0.5, ...(geminiState.thinking ? { thinkingConfig: { thinkingLevel: 'low' } } : {}) },
           };
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-          let res = await post(url, { 'x-goog-api-key': engine.apiKey, 'content-type': 'application/json' }, body, timeoutMs);
+          const headers = { 'x-goog-api-key': engine.apiKey, 'content-type': 'application/json' };
+          let res = await post(url, headers, body, timeoutMs);
           if (!res.ok) {
             const t = await res.text().catch(() => '');
-            if (res.status === 400 && /thinking/i.test(t)) {
-              geminiState.thinking = false;
-              delete body.generationConfig.thinkingConfig;
-              res = await post(url, { 'x-goog-api-key': engine.apiKey, 'content-type': 'application/json' }, body, timeoutMs);
-              if (!res.ok) { lastErr = commonError(engine, res.status, await res.text().catch(() => '')); continue; }
-            } else {
-              lastErr = commonError(engine, res.status, t);
-              if (lastErr.retryable || res.status === 404) continue;
-              throw lastErr;
-            }
+            if (!(res.status === 400 && /thinking/i.test(t))) throw commonError(engine, res.status, t);
+            geminiState.thinking = false;
+            delete body.generationConfig.thinkingConfig;
+            res = await post(url, headers, body, timeoutMs);
+            if (!res.ok) throw commonError(engine, res.status, await res.text().catch(() => ''));
           }
           const data = await res.json();
           const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
           const text = parts.filter((x) => typeof x.text === 'string' && !x.thought).map((x) => x.text).join('').trim();
-          if (text) return { text, model };
-          lastErr = new AnalysisError('The assistant could not answer that. Please rephrase.', { retryable: true });
-        }
-        continue;
+          if (!text) throw new AnalysisError('The assistant could not answer that. Please rephrase.', { retryable: true });
+          return { text, model };
+        }, { preferLight: true });
       }
       if (engine.provider === 'openai') {
         const res = await post('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${engine.apiKey}`, 'content-type': 'application/json' }, {
@@ -374,7 +414,7 @@ async function chatText({ system, messages }, { timeoutMs = 25_000 } = {}) {
   throw lastErr instanceof AnalysisError ? lastErr : new AnalysisError('The assistant is busy right now. Please try again in a minute.', { retryable: true });
 }
 
-// A tiny text-only request made at start-up for each engine, so the founder console shows whether every key works.
+// A free check (model details only) at start-up and every 30 minutes, so the Command Centre shows whether every key works.
 async function probe() {
   const results = [];
   for (const engine of config.ai.engines) {
@@ -383,14 +423,19 @@ async function probe() {
       if (engine.provider === 'gemini') {
         // Tiny "are you there?" requests to every candidate model at once; the fastest working one is used.
         const pings = await Promise.all([...new Set([engine.model, ...GEMINI_CANDIDATES])].map((m) => pingGemini(engine, m)));
+        const reset = allModelsExhausted(engine);
+        if (reset) throw new AnalysisError(`The free daily AI allowance is used up. It refreshes at ${new Date(reset).toISOString().slice(11, 16)} GMT. A paid Google key removes this limit.`);
         const working = pings.filter((p) => p.ok).sort((a, b) => a.ms - b.ms);
         if (!working.length) {
           const keyProblem = pings.find((p) => p.status === 400 || p.status === 401 || p.status === 403);
           throw keyProblem ? commonError(engine, keyProblem.status, keyProblem.text) : new AnalysisError('Google did not answer the connection check. It may be busy; analyses will retry automatically.');
         }
-        const chosen = geminiModelsFor(engine)[0];
+        const chosen = geminiModelsFor(engine)[0] || working[0].model;
         const chosenPing = pings.find((p) => p.model === chosen) || working[0];
-        results.push({ engine: engine.id, label: engine.label, model: chosenPing.model, ok: true, ms: chosenPing.ms, models: pings.map((p) => ({ model: p.model, ok: p.ok, ms: p.ms })) });
+        const outOfToday = pings.filter((p) => { const hl = modelHealth.get(p.model); return hl && hl.exhaustedUntil && hl.exhaustedUntil > Date.now(); }).length;
+        results.push({ engine: engine.id, label: engine.label, model: chosenPing.model, ok: true, ms: (modelHealth.get(chosenPing.model) || {}).answerMs || null,
+          note: outOfToday ? `${outOfToday} of ${pings.filter((p) => p.ok).length} models have used today's free allowance` : null,
+          models: pings.map((p) => ({ model: p.model, ok: p.ok })) });
       } else {
         results.push({ engine: engine.id, label: engine.label, model: engine.model, ok: true, note: 'checked on first analysis' });
       }

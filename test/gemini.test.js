@@ -21,7 +21,7 @@ let calls = [];
 function mockFetch(handler) {
   calls = [];
   global.fetch = async (url, opts) => {
-    calls.push({ url, body: JSON.parse(opts.body), headers: opts.headers });
+    calls.push({ url, method: (opts && opts.method) || 'GET', body: opts && opts.body ? JSON.parse(opts.body) : null, headers: (opts && opts.headers) || {} });
     const r = handler(url, calls.length);
     return { ok: r.status === 200, status: r.status, json: async () => r.json, text: async () => (typeof r.text === 'string' ? r.text : JSON.stringify(r.json || {})) };
   };
@@ -118,14 +118,39 @@ test('errors become clear messages', async () => {
   }
 });
 
-test('the start-up check sends no image and reports each engine', async () => {
-  mockFetch(() => geminiAnswer({ text: 'OK' }));
+test('the regular check only reads model details: it never uses the daily allowance', async () => {
+  mockFetch((url) => (url.includes(':generateContent') ? geminiAnswer({ text: 'OK' }) : { status: 200, json: { name: 'models/x' } }));
   const r = await provider.probe();
   assert.equal(r.engines[0].engine, 'gemini');
   assert.equal(r.engines[0].ok, true);
   const gem = calls.filter((c) => isGemini(c.url));
   assert.ok(gem.length >= 2, 'several Google models are checked');
-  assert.ok(gem.every((c) => !c.body.contents[0].parts.some((p) => p.inlineData) && c.body.generationConfig.maxOutputTokens === 20));
+  assert.ok(gem.every((c) => c.method === 'GET' && !c.url.includes(':generateContent')), 'no request that counts against the allowance');
+});
+
+test('when a model uses up its free daily allowance, the next one answers straight away', async () => {
+  const quota = { status: 429, text: 'Quota exceeded for metric: generate_content_free_tier_requests, limit: 20. Generate content requests per day limit exceeded on Free Tier.' };
+  mockFetch((url) => {
+    if (!isGemini(url)) return openaiAnswer(sellReading());
+    if (url.includes('gemini-3.5-flash') || url.includes('gemini-3.8-flash')) return quota;
+    return geminiAnswer(sellReading());
+  });
+  const g = (await provider.analyseAll(args)).find((r) => r.engine === 'gemini');
+  assert.equal(g.raw.decision, 'SELL');
+  assert.ok(!['gemini-3.5-flash', 'gemini-3.8-flash'].includes(g.model), 'an unused model answered');
+  // The used-up models are skipped next time, without even asking.
+  calls.length = 0;
+  await provider.analyseAll(args);
+  assert.ok(!calls.some((c) => /gemini-3\.5-flash:|gemini-3\.8-flash:/.test(c.url)));
+});
+
+test('when every model is out of today\'s allowance, members are told when it refreshes', async () => {
+  mockFetch((url) => (isGemini(url) ? { status: 429, text: 'Quota exceeded: requests per day' } : openaiAnswer(sellReading())));
+  const g = (await provider.analyseAll(args)).find((r) => r.engine === 'gemini');
+  assert.match(g.error.message, /used today's free AI allowance\. It refreshes at \d\d:\d\d GMT/);
+  const r = await provider.probe();
+  assert.equal(r.engines.find((e) => e.engine === 'gemini').ok, false);
+  assert.match(r.engines.find((e) => e.engine === 'gemini').reason, /free daily AI allowance is used up/);
 });
 
 test('the brain uses the fastest working Google model and skips a stuck one', async () => {
