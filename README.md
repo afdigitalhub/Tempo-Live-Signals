@@ -54,11 +54,11 @@ Report saved to the member's history
 
 ## Environment variables
 
-See `.env.example`. Required: `DATABASE_URL`, `APP_URL`, `FOUNDER_EMAIL`, `FOUNDER_SETUP_CODE`. Required for analysis: `AI_API_KEY`.
+See `.env.example`. Required: `DATABASE_URL`, `APP_URL`, `FOUNDER_EMAIL`, `FOUNDER_SETUP_CODE`. Required for analysis: `AI_API_KEY` (a Google Gemini key starting with `AIza`, or an Anthropic key starting with `sk-ant-`; the server detects which). Optional: `AI_MODEL` (defaults: `gemini-3.5-flash` / `claude-sonnet-5-5`).
 
 ## Commands
 
 ```
 npm start        # applies database migrations, then starts the server
-npm test         # 45 automated tests (needs a local Postgres; see test/helpers.js)
+npm test         # 53 automated tests (needs a local Postgres; see test/helpers.js)
 ```

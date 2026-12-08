@@ -177,6 +177,12 @@ function start() {
   return new Promise((resolve) => {
     server.listen(config.port, () => {
       log({ level: 'info', msg: 'TEMPOFX LIVE SIGNALS started', port: config.port, env: config.env, services: config.services() });
+      if (!config.isTest && config.services().ai.configured) {
+        require('./analysis/provider').probe().then((r) => {
+          config.aiProbe = { ...r, at: new Date().toISOString() };
+          console.log(JSON.stringify({ level: r.ok ? 'info' : 'error', msg: 'analysis engine check', ...r }));
+        });
+      }
       resolve(server);
     });
   });

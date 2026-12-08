@@ -58,6 +58,7 @@ function register(router) {
         memoryMb: Math.round(process.memoryUsage().rss / 1048576),
         database: { ok: true, latencyMs: dbMs, sizeMb: Math.round((c.db_bytes / 1048576) * 10) / 10 },
         services: config.services(),
+        engineCheck: config.aiProbe || null,
       },
     };
   });

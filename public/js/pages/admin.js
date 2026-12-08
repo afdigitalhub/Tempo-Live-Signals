@@ -31,7 +31,11 @@ async function overview(el) {
           h('div', { class: 'panel-head' }, h('h2', null, 'Service health'), h('span', { class: 'muted' }, `Version ${o.health.version}`)),
           h('div', { class: 'service-list' },
             svc('Database', o.health.database.ok, `Responding in ${o.health.database.latencyMs} ms. ${o.health.database.sizeMb} MB used.`),
-            svc('Analysis engine', s.ai.configured, s.ai.configured ? `Connected (${s.ai.provider}).` : 'Not connected. Add AI_API_KEY on Render.'),
+            svc('Analysis engine', s.ai.configured && (!o.health.engineCheck || o.health.engineCheck.ok),
+              !s.ai.configured ? 'Not connected. Add AI_API_KEY on Render.'
+                : !o.health.engineCheck ? `Connected (${s.ai.provider}). Start-up check still running.`
+                : o.health.engineCheck.ok ? `Connected and working (${o.health.engineCheck.model}).`
+                : `Key added, but the check failed: ${o.health.engineCheck.reason}`),
             svc('Market data', s.marketData.configured, s.marketData.configured ? `Connected (${s.marketData.provider}).` : 'Not connected yet. Needed for the live chart.'),
             svc('Password reset emails', s.email.configured, s.email.configured ? 'Connected.' : 'Not connected. Use "Reset link" on a member to help them.'),
             svc('Server', true, `Up for ${Math.round(o.health.uptimeSeconds / 60)} minutes, using ${o.health.memoryMb} MB of memory.`)))));

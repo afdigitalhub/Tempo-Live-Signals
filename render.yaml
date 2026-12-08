@@ -24,7 +24,7 @@ services:
       - key: AI_API_KEY
         sync: false
       - key: AI_MODEL
-        value: claude-sonnet-5-5
+        value: gemini-3.5-flash
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM

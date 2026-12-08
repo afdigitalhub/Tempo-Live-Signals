@@ -37,11 +37,18 @@ const config = {
     provider: clean(process.env.MARKET_DATA_PROVIDER),
     apiKey: clean(process.env.MARKET_DATA_API_KEY),
   },
-  ai: {
-    provider: clean(process.env.AI_PROVIDER) || (clean(process.env.AI_API_KEY) ? 'anthropic' : ''),
-    apiKey: clean(process.env.AI_API_KEY),
-    model: clean(process.env.AI_MODEL) || 'claude-sonnet-5-5',
-  },
+  ai: (() => {
+    const apiKey = clean(process.env.AI_API_KEY);
+    // The provider is recognised from the key itself: Google keys start with "AIza", Anthropic keys with "sk-ant-".
+    const guessed = apiKey.startsWith('AIza') ? 'gemini' : apiKey.startsWith('sk-ant-') ? 'anthropic' : '';
+    const provider = clean(process.env.AI_PROVIDER) || guessed;
+    const defaults = { gemini: 'gemini-3.5-flash', anthropic: 'claude-sonnet-5-5' };
+    let model = clean(process.env.AI_MODEL);
+    // Ignore a model name that belongs to the other provider.
+    if (provider === 'gemini' && !model.startsWith('gemini')) model = defaults.gemini;
+    if (provider === 'anthropic' && !model.startsWith('claude')) model = defaults.anthropic;
+    return { provider, apiKey, model };
+  })(),
 
   limits: {
     uploadBytes: 8 * 1024 * 1024,
@@ -58,7 +65,7 @@ config.services = function services() {
       provider: config.marketData.provider || null,
     },
     ai: {
-      configured: config.ai.provider === 'test-fixture' ? config.isTest : Boolean(config.ai.provider === 'anthropic' && config.ai.apiKey),
+      configured: config.ai.provider === 'test-fixture' ? config.isTest : Boolean(['anthropic', 'gemini'].includes(config.ai.provider) && config.ai.apiKey),
       provider: config.ai.provider || null,
     },
   };
