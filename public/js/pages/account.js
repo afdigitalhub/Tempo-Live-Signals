@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { installButton, isInstalled } from '../app.js';
 import { h, clear, icon, avatar, verifiedBadge, founderBadge, field, showFieldErrors, toast, timeAgo, loading, errorBlock, ACTIVITY_LABELS } from '../ui.js';
 
 const LEVELS = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced', professional: 'Professional' };
@@ -122,6 +123,31 @@ export async function render(root, ctx) {
         location.href = '/login';
       } }, icon('logout'), 'Sign out')));
 
+  const brokerBox = h('div');
+  api.get('/api/broker').then((b) => {
+    if (!b.available || !b.account) return;
+    clear(brokerBox, h('section', { class: 'panel panel-pad' },
+      h('div', { class: 'panel-head' }, h('h2', null, 'Exness connection')),
+      h('p', { class: 'muted' }, `Account ${b.account.login} on ${b.account.server}, read-only.`),
+      h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn btn-danger btn-sm', onclick: async (e) => {
+        if (e.target.dataset.armed !== '1') { e.target.dataset.armed = '1'; e.target.textContent = 'Tap again to disconnect'; return; }
+        try { await api.del('/api/broker'); toast('Exness account disconnected', 'ok'); clear(brokerBox); } catch (err) { toast(err.message, 'error'); }
+      } }, 'Disconnect Exness'))));
+  }).catch(() => {});
+
+  const install = h('section', { class: 'panel panel-pad install-card' },
+    h('div', { class: 'panel-head' }, h('h2', null, 'Install the app')),
+    isInstalled()
+      ? h('p', { class: 'muted' }, 'You are using the installed TEMPOFX app.')
+      : [
+          h('p', { class: 'muted' }, 'Install TEMPOFX on your laptop or phone. It opens in its own window with its own icon, like any other app.'),
+          h('div', { style: 'margin-top:12px' }, installButton('btn btn-primary btn-sm')),
+          h('ol', { class: 'steps' },
+            h('li', null, 'Laptop (Chrome): click the install icon at the right end of the address bar, or menu ⋮ → Cast, save and share → Install page as app.'),
+            h('li', null, 'Android (Chrome): menu ⋮ → Add to Home screen → Install.'),
+            h('li', null, 'iPhone (Safari): Share → Add to Home Screen.')),
+        ]);
+
   const act = h('section', { class: 'panel panel-pad' },
     h('div', { class: 'panel-head' }, h('h2', null, 'Recent account activity')),
     h('div', { class: 'rows' }, activity.activity.map((a) => h('div', { class: 'row' }, h('span', { class: 'grow' }, ACTIVITY_LABELS[a.action] || a.action), h('span', { class: 'meta' }, timeAgo(a.at))))));
@@ -133,6 +159,8 @@ export async function render(root, ctx) {
       h('section', { class: 'panel panel-pad span-7' }, h('div', { class: 'panel-head' }, h('h2', null, 'Profile')), profileForm),
       h('div', { class: 'span-5', style: 'display:grid;gap:18px;align-content:start' },
         h('section', { class: 'panel panel-pad' }, h('div', { class: 'panel-head' }, h('h2', null, 'Password')), pwForm),
+        install,
+        brokerBox,
         devices,
         act)));
 }

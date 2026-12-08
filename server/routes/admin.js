@@ -143,6 +143,10 @@ function register(router) {
       if (!Number.isInteger(n) || n < 1 || n > 500) throw bad('Daily analysis limit must be a whole number from 1 to 500.');
       changes.daily_analysis_limit = n;
     }
+    if ('broker_access' in body) {
+      if (!['founder', 'all'].includes(body.broker_access)) throw bad('broker_access must be founder or all.');
+      changes.broker_access = body.broker_access;
+    }
     if ('announcement' in body) {
       const v = typeof body.announcement === 'string' ? str(body.announcement, 240) : null;
       if (v === null) throw bad('Announcement must be 240 characters or fewer.');

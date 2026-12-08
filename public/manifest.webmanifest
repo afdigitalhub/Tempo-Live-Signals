@@ -1,12 +1,25 @@
 {
+  "id": "/",
   "name": "TEMPOFX LIVE SIGNALS",
   "short_name": "TEMPOFX",
-  "description": "Live charts, chart screenshot analysis, trading signals, dashboard and journal.",
-  "start_url": "/dashboard",
+  "description": "Chart screenshot analysis, live chart, trading dashboard and journal.",
+  "start_url": "/analyse",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
   "background_color": "#070D1A",
   "theme_color": "#070D1A",
+  "categories": ["finance", "productivity"],
   "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
     { "src": "/icons/mark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Analyse a chart", "url": "/analyse", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Live chart", "url": "/chart", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Dashboard", "url": "/dashboard", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

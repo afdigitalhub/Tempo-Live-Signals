@@ -561,3 +561,49 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .engine-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .engine-chip { font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: rgba(255, 255, 255, .06); color: #c6d1e4; }
 .engine-chip.BUY { color: var(--buy); } .engine-chip.SELL { color: var(--sell); } .engine-chip.WAIT { color: var(--wait); }
+
+.install-slot { padding: 0 6px 12px; }
+.install-slot .btn[hidden] { display: none; }
+.install-card .steps { margin: 10px 0 0; padding-left: 20px; color: #c6d1e4; display: grid; gap: 6px; font-size: 14px; }
+
+/* Exness live account */
+.broker-slot { display: contents; }
+.broker-live { padding: 24px 24px 0; background: radial-gradient(90% 120% at 100% 0%, rgba(34, 195, 142, .08), transparent 55%), var(--navy); }
+.broker-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
+.live-pill { color: #b6f0da; }
+.table.positions td { white-space: nowrap; }
+.broker-connect .help { margin-top: 16px; border-top: 1px solid var(--line-soft); padding-top: 12px; }
+.broker-connect .help summary { cursor: pointer; display: flex; gap: 8px; align-items: center; font-weight: 700; font-size: 14px; color: #c6d1e4; list-style: none; }
+.broker-connect .help summary svg { width: 18px; height: 18px; color: var(--cyan); }
+.broker-connect .help ol { margin: 10px 0 0; padding-left: 20px; color: #c6d1e4; font-size: 14px; display: grid; gap: 6px; }
+@media (max-width: 860px) { .broker-live { padding: 20px 18px 0; } .broker-live .kpis { margin: 0 -18px; } }
+
+/* Journal */
+.stat-strip.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.journal-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; margin-bottom: 18px; align-items: start; }
+.journal-side { display: grid; gap: 18px; }
+.table.compact td, .table.compact th { padding: 9px 10px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.input-sm { min-height: 38px; padding: 7px 10px; font-size: 13.5px; width: auto; border-radius: 10px; }
+.trade-row { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line-soft); text-align: left; cursor: pointer; color: var(--text); }
+.trade-row:hover { background: var(--charcoal); }
+.src-badge { margin-left: 8px; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(34, 195, 142, .14); color: var(--buy); vertical-align: 2px; }
+.sheet-backdrop.modal { align-items: flex-end; justify-content: center; overflow-y: auto; }
+.sheet.wide { max-width: 760px; margin: 0 auto; max-height: 92vh; overflow-y: auto; }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; }
+.icon-btn { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 6px; }
+.icon-btn svg { width: 22px; height: 22px; }
+.sheet-actions { position: sticky; bottom: -18px; background: var(--navy); padding: 12px 0 4px; }
+.seg { display: flex; gap: 6px; }
+.seg-btn { flex: 1; min-height: 46px; border-radius: 12px; border: 1px solid var(--line); background: var(--abyss); color: #c6d1e4; font-weight: 800; cursor: pointer; }
+.seg-btn.on { border-color: var(--blue); background: rgba(59, 123, 255, .16); color: #fff; }
+.seg-btn.BUY.on { border-color: var(--buy); background: rgba(34, 195, 142, .14); color: var(--buy); }
+.seg-btn.SELL.on { border-color: var(--sell); background: rgba(240, 80, 110, .14); color: var(--sell); }
+.seg-btn:disabled { opacity: .6; cursor: not-allowed; }
+.shot-preview { min-height: 90px; border-radius: 12px; border: 1px dashed var(--line); display: grid; place-items: center; overflow: hidden; margin-bottom: 8px; background: var(--abyss); }
+.shot-preview img { width: 100%; max-height: 180px; object-fit: cover; }
+@media (min-width: 861px) { .sheet-backdrop.modal { align-items: center; padding: 24px; } .sheet.wide { border-radius: 20px; border: 1px solid var(--line); } }
+@media (max-width: 1100px) { .journal-grid { grid-template-columns: 1fr; } .stat-strip.six { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .stat-strip.six { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stat-strip.six > div { border-bottom: 1px solid var(--line-soft); } }
+.position-row .meta { display: block; }
+.position-row .pl { white-space: nowrap; font-size: 15px; }

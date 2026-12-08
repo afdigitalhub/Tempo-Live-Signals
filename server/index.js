@@ -17,6 +17,8 @@ require('./routes/auth').register(router);
 require('./routes/profile').register(router);
 require('./routes/dashboard').register(router);
 require('./routes/analyses').register(router);
+require('./routes/broker').register(router);
+require('./routes/journal').register(router);
 require('./routes/admin').register(router);
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');

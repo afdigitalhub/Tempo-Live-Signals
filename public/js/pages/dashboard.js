@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { mountBroker } from './broker-panel.js';
 import { h, clear, icon, fmtMoney, timeAgo, loading, errorBlock, founderBadge } from '../ui.js';
 
 function equityChart(points) {
@@ -35,14 +36,7 @@ function kpi(label, value) {
   return h('div', { class: 'kpi' }, h('span', null, label), h('b', { class: empty ? 'none' : '' }, empty ? 'No data' : value));
 }
 
-export async function render(root, ctx) {
-  clear(root, loading('Loading your dashboard'));
-  let d;
-  try {
-    d = await api.get('/api/dashboard');
-  } catch (err) {
-    return clear(root, errorBlock(err.message, () => render(root, ctx)));
-  }
+function buildMain(d, ctx) {
   const j = d.journal;
   const a = d.analyses;
   const u = ctx.user;
@@ -52,7 +46,7 @@ export async function render(root, ctx) {
   const pulse = h('section', { class: 'panel pulse-panel span-12' },
     h('div', { class: 'pulse-top' },
       h('div', null,
-        h('div', { class: 'pnl-label' }, 'Net profit and loss'),
+        h('div', { class: 'pnl-label' }, 'Closed trades: net profit and loss'),
         h('div', { class: `pnl-value ${hasTrades ? (j.netPnl >= 0 ? 'pos' : 'neg') : 'faint'}` }, hasTrades ? fmtMoney(j.netPnl, cur) : `0.00 ${cur}`),
         h('div', { class: 'pnl-sub' }, hasTrades ? `From ${j.totalTrades} closed trade${j.totalTrades === 1 ? '' : 's'} in your journal` : 'No closed trades recorded yet'))),
     hasTrades && j.equity.length ? equityChart(j.equity) : emptyEquity(),
@@ -90,11 +84,33 @@ export async function render(root, ctx) {
       ? `Of the BUY and SELL setups you recorded, ${wins} reached a target and ${a.outcomes.sl || 0} hit the stop loss.`
       : 'Record how each BUY or SELL played out on its report. Your real hit rate will show here.'));
 
+  return [pulse, recent, summary];
+}
+
+export async function render(root, ctx) {
+  clear(root, loading('Loading your dashboard'));
+  let d;
+  try {
+    d = await api.get('/api/dashboard');
+  } catch (err) {
+    return clear(root, errorBlock(err.message, () => render(root, ctx)));
+  }
+  const u = ctx.user;
+  const brokerSlot = h('div', { class: 'broker-slot' });
+  const mainSlot = h('div', { class: 'broker-slot' });
+  const fill = (data) => clear(mainSlot, ...buildMain(data, ctx));
+  fill(d);
+  // Reloads closed-trade statistics after Exness history finishes importing.
+  const refreshMain = async () => {
+    try { fill(await api.get('/api/dashboard')); } catch { /* keep what is shown */ }
+  };
   clear(root,
     h('div', { class: 'page-head' },
       h('div', null,
         h('div', { class: 'hello' }, h('h1', null, `Hello, ${u.displayName.split(' ')[0]}`), u.isFounder && u.isVerified ? founderBadge() : null),
-        h('p', { class: 'lede' }, 'Your performance, analyses and results in one place. Every figure comes from your own records.'))),
+        h('p', { class: 'lede' }, 'Your account, performance, analyses and results in one place. Every figure comes from your own records.'))),
     d.announcement ? h('div', { class: 'announcement' }, icon('info'), h('span', null, d.announcement)) : null,
-    h('div', { class: 'dash' }, pulse, recent, summary));
+    h('div', { class: 'dash' }, brokerSlot, mainSlot));
+  // Live Exness account (founder, or everyone when the founder allows it). Refreshes itself every few seconds.
+  return mountBroker(brokerSlot, { onChange: refreshMain });
 }

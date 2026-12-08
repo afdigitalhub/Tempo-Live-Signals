@@ -32,6 +32,13 @@ const config = {
     resendApiKey: clean(process.env.RESEND_API_KEY),
     from: clean(process.env.EMAIL_FROM),
   },
+  // Read-only MT5 connection (Exness and other brokers) through MetaApi.
+  metaapi: {
+    token: clean(process.env.METAAPI_TOKEN),
+    region: clean(process.env.METAAPI_REGION) || 'london',
+    // Only the automated tests may point these at a stand-in server.
+    testBaseUrl: env === 'test' ? clean(process.env.METAAPI_TEST_BASE_URL) : '',
+  },
   marketData: {
     provider: clean(process.env.MARKET_DATA_PROVIDER),
     apiKey: clean(process.env.MARKET_DATA_API_KEY),
@@ -77,6 +84,7 @@ const config = {
 config.services = function services() {
   return {
     email: { configured: Boolean(config.email.resendApiKey && config.email.from) },
+    broker: { configured: Boolean(config.metaapi.token), provider: config.metaapi.token ? 'MetaApi' : null },
     marketData: {
       configured: Boolean(config.marketData.provider && config.marketData.apiKey),
       provider: config.marketData.provider || null,

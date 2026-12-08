@@ -13,7 +13,7 @@ const ROUTES = [
   { re: /^\/analyse$/, page: 'analyse', nav: 'analyse', title: 'Screenshot analysis' },
   { re: /^\/chart$/, page: 'chart', nav: 'chart', title: 'Live chart' },
   { re: /^\/dashboard$/, page: 'dashboard', nav: 'dashboard', title: 'Dashboard' },
-  { re: /^\/journal$/, page: 'journal', nav: 'journal', title: 'Journal' },
+  { re: /^\/journal$/, page: 'journal', nav: 'journal', title: 'Trading journal' },
   { re: /^\/account$/, page: 'account', nav: 'account', title: 'Account' },
   { re: /^\/admin$/, page: 'admin', nav: 'admin', title: 'Founder console', admin: true },
 ];
@@ -25,6 +25,33 @@ const PUBLIC = {
 };
 
 const state = { user: null, services: null, cleanup: null, renderId: 0 };
+
+// ---- Install as an app (Chrome on laptop and Android) ----
+let installPrompt = null;
+const isInstalled = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  document.querySelectorAll('[data-install]').forEach((b) => { b.hidden = false; });
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  document.querySelectorAll('[data-install]').forEach((b) => { b.hidden = true; });
+});
+export function installButton(cls = 'btn btn-ghost btn-sm') {
+  const btn = h('button', { class: cls, type: 'button', 'data-install': true, hidden: !installPrompt || isInstalled(), onclick: async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice.catch(() => null);
+    installPrompt = null;
+    btn.hidden = true;
+  } }, icon('upload'), 'Install app');
+  return btn;
+}
+export { isInstalled };
 const root = document.getElementById('app');
 
 export function navigate(path, { replace = false } = {}) {
@@ -61,7 +88,7 @@ async function loadPage(name) {
     analyse: () => import('./pages/analyse.js'),
     dashboard: () => import('./pages/dashboard.js'),
     chart: () => import('./pages/chart.js'),
-    journal: () => import('./pages/upcoming.js'),
+    journal: () => import('./pages/journal.js'),
     account: () => import('./pages/account.js'),
     admin: () => import('./pages/admin.js'),
   };
@@ -81,6 +108,7 @@ function sidebar(active) {
           h('a', { class: `nav-link ${active === 'admin' ? 'active' : ''}`, href: '/admin', 'data-link': true }, icon('shield'), u.isFounder ? 'Founder console' : 'Admin console'))
       : null,
     h('div', { class: 'sidebar-foot' },
+      h('div', { class: 'install-slot' }, installButton('btn btn-primary btn-sm btn-block')),
       h('a', { class: 'me-chip', href: '/account', 'data-link': true },
         avatar(u),
         h('span', { class: 'who' }, h('b', null, u.displayName, u.isFounder && u.isVerified ? verifiedBadge() : null), h('small', null, u.isFounder ? 'Founder' : u.email)))));

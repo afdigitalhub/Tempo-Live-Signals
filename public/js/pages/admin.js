@@ -127,16 +127,18 @@ async function settings(el, me) {
     const { config } = await api.get('/api/admin/config');
     const open = h('input', { type: 'checkbox', checked: config.registrations_open === true, disabled: !me.isFounder });
     const limit = h('input', { class: 'input', type: 'number', min: 1, max: 500, value: config.daily_analysis_limit, disabled: !me.isFounder, style: 'max-width:160px' });
+    const brokerAll = h('input', { type: 'checkbox', checked: config.broker_access === 'all', disabled: !me.isFounder });
     const ann = h('input', { class: 'input', maxlength: 240, value: config.announcement || '', placeholder: 'Shown on every member dashboard. Leave empty for none.', disabled: !me.isFounder });
     const save = h('button', { class: 'btn btn-primary', disabled: !me.isFounder, onclick: async () => {
       try {
-        await api.put('/api/admin/config', { registrations_open: open.checked, daily_analysis_limit: Number(limit.value), announcement: ann.value });
+        await api.put('/api/admin/config', { registrations_open: open.checked, daily_analysis_limit: Number(limit.value), announcement: ann.value, broker_access: brokerAll.checked ? 'all' : 'founder' });
         toast('Settings saved', 'ok');
       } catch (err) { toast(err.message, 'error'); }
     } }, 'Save settings');
     clear(el, h('section', { class: 'panel panel-pad', style: 'max-width:640px' },
       h('div', { class: 'form' },
         h('label', { class: 'switch' }, open, h('span', null, h('b', null, 'Allow new registrations'), h('br'), h('small', { class: 'muted' }, 'When off, only existing members can sign in.'))),
+        h('label', { class: 'switch' }, brokerAll, h('span', null, h('b', null, 'Members can connect their own MT5 account'), h('br'), h('small', { class: 'muted' }, 'Off: only you. Each connected account may cost on MetaApi beyond its free account.'))),
         h('label', { class: 'field' }, h('span', null, 'Analyses per member per 24 hours'), limit, h('small', null, 'Controls your AI costs. The founder account is unlimited.')),
         h('label', { class: 'field' }, h('span', null, 'Announcement'), ann),
         me.isFounder ? h('div', { class: 'form-actions' }, save) : h('p', { class: 'muted' }, 'Only the founder can change these settings.'))));
