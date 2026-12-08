@@ -42,6 +42,15 @@ test('a Google key is recognised and the Claude model name is replaced with a Ge
   assert.equal(config.services().ai.configured, true);
 });
 
+test('newer Google keys starting with AQ. are recognised too', () => {
+  const { execFileSync } = require('child_process');
+  const out = execFileSync(process.execPath, ['-e', "console.log(require('./server/config').ai.provider)"], {
+    cwd: require('path').join(__dirname, '..'),
+    env: { ...process.env, AI_API_KEY: 'AQ.Ab8-test-only', AI_PROVIDER: '' },
+  }).toString().trim();
+  assert.equal(out, 'gemini');
+});
+
 test('Gemini receives the image, the instructions and the JSON format, and the report is validated', async () => {
   mockFetch([answer(sellReading())]);
   const r = await provider.analyseImage({ image: Buffer.from('fake-image'), mime: 'image/png', hints: {} });

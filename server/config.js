@@ -39,8 +39,9 @@ const config = {
   },
   ai: (() => {
     const apiKey = clean(process.env.AI_API_KEY);
-    // The provider is recognised from the key itself: Google keys start with "AIza", Anthropic keys with "sk-ant-".
-    const guessed = apiKey.startsWith('AIza') ? 'gemini' : apiKey.startsWith('sk-ant-') ? 'anthropic' : '';
+    // The provider is recognised from the key itself: Google keys start with "AIza" (older) or "AQ." (newer),
+    // Anthropic keys with "sk-ant-".
+    const guessed = apiKey.startsWith('AIza') || apiKey.startsWith('AQ.') ? 'gemini' : apiKey.startsWith('sk-ant-') ? 'anthropic' : '';
     const provider = clean(process.env.AI_PROVIDER) || guessed;
     const defaults = { gemini: 'gemini-3.5-flash', anthropic: 'claude-sonnet-5-5' };
     let model = clean(process.env.AI_MODEL);

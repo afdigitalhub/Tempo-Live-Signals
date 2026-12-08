@@ -131,6 +131,7 @@ async function geminiRequest(parts, { timeoutMs = 90_000 } = {}) {
     console.error(JSON.stringify({ level: 'error', msg: 'AI provider error', provider: 'gemini', status: res.status, body: text.slice(0, 500) }));
     if (/location is not supported|not available in your country/i.test(text)) throw new AnalysisError('The analysis service is not available from the server location. The founder needs to check the setup.');
     if (res.status === 400 && /api key not valid|API_KEY_INVALID/i.test(text)) throw new AnalysisError('The analysis service rejected the server key. The founder needs to check AI_API_KEY.');
+    if (/ACCESS_TOKEN_TYPE_UNSUPPORTED/.test(text)) throw new AnalysisError('Google did not accept this key type yet (ACCESS_TOKEN_TYPE_UNSUPPORTED). The founder needs a new key from Google AI Studio.');
     if (res.status === 401 || res.status === 403) throw new AnalysisError('The analysis service rejected the server key. The founder needs to check AI_API_KEY.');
     if (res.status === 404) throw new AnalysisError('The analysis model is not available. The founder needs to check AI_MODEL.');
     if (res.status === 429) throw new AnalysisError('The analysis service has reached its limit for now. Please try again in a few minutes.', { retryable: true });
