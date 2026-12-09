@@ -6,7 +6,9 @@
 
 const TRADE_THRESHOLD = 60; // minimum confidence for BUY or SELL
 const MIN_RR_TP1 = 1.5; // small loss, bigger win: TP1 must pay at least 1.5 times the risk
-const MIN_RR_TP2 = 2.5; // the runner target must pay at least 2.5 times the risk
+const MIN_RR_TP2 = 2.5;
+const MAX_SCORE = 90; // the highest score any setup can show
+const SINGLE_CHECK_MAX = 80; // the highest score when only one analysis answered // the runner target must pay at least 2.5 times the risk
 const RUNNER_RR = 3; // when the chart's second level is too close, TP2 becomes a 1:3 runner target
 
 // What the confidence score measures: the weighted share of our evidence checklist that
@@ -112,11 +114,15 @@ function scoreEvidence(ev, ctx) {
   const base = possible ? (earned / possible) * 100 : 0;
   const penalties = [];
   const conflicts = Array.isArray(ev && ev.conflicts) ? ev.conflicts.filter((c) => typeof c === 'string' && c.trim()) : [];
-  if (conflicts.length) penalties.push({ reason: `${conflicts.length} conflicting signal${conflicts.length > 1 ? 's' : ''} on the chart`, points: -Math.min(16, conflicts.length * 4) });
+  // Every real warning on the chart costs points: the signals listed as conflicts and the reasons against the trade.
+  const warnings = Math.max(conflicts.length, ctx.against || 0);
+  if (warnings) penalties.push({ reason: `${warnings} warning sign${warnings > 1 ? 's' : ''} against the trade on the chart`, points: -Math.min(30, warnings * 7) });
+  if (ctx.tightStop) penalties.push({ reason: 'The stop loss is very close compared with the swings on this chart, so normal noise can hit it', points: -10 });
   if (ctx.instrumentLow) penalties.push({ reason: 'Instrument could not be identified with certainty', points: -5 });
   if (ctx.timeframeLow) penalties.push({ reason: 'Timeframe could not be identified with certainty', points: -5 });
   if (isNum(ctx.rr1) && ctx.rr1 < 1.5) penalties.push({ reason: 'Reward to the first target is less than 1.5 times the risk', points: -8 });
-  const score = Math.round(clamp(base + penalties.reduce((a, p) => a + p.points, 0), 0, 95));
+  // Never near-certain: no chart reading deserves more than 90.
+  const score = Math.round(clamp(base + penalties.reduce((a, p) => a + p.points, 0), 0, MAX_SCORE));
   return { score, base: Math.round(base), checks, penalties, conflicts };
 }
 
@@ -210,10 +216,16 @@ function buildReport(raw, hints = {}) {
   const { setup, problems, notes } = checkSetup(decision, raw.setup, chart);
   const { rr1, rr2 } = riskReward(setup);
 
+  const against = cleanList(raw.reasons_against, 6).length;
+  const span = isNum(chart.visible_price_high) && isNum(chart.visible_price_low) ? chart.visible_price_high - chart.visible_price_low : null;
+  const stopDist = setup && isNum(setup.stopLoss) && isNum(setup.entryLow) && isNum(setup.entryHigh) ? Math.abs((setup.entryLow + setup.entryHigh) / 2 - setup.stopLoss) : null;
+  const tightStop = span > 0 && stopDist !== null && stopDist / span < 0.1;
   const evidence = scoreEvidence(raw.evidence, {
     instrumentLow: !hints.instrument && chart.instrument_confidence === 'low',
     timeframeLow: !hints.timeframe && chart.timeframe_confidence === 'low',
     rr1: decision === 'WAIT' ? null : rr1,
+    against,
+    tightStop: decision !== 'WAIT' && tightStop,
   });
 
   if (decision !== 'WAIT') {
@@ -412,7 +424,8 @@ function combineReports(results, hints = {}) {
     if (dir && votes[dir].length > n / 2) {
       chosen = best(votes[dir]);
       decision = dir;
-      confidence = Math.min(95, avg(votes[dir]) + (votes[dir].length === n && n > 1 ? 5 : 0));
+      // Two analyses that agree can reach 90; a single analysis is capped at 80.
+      confidence = Math.min(votes[dir].length >= 2 ? MAX_SCORE : SINGLE_CHECK_MAX, avg(votes[dir]) + (votes[dir].length === n && n > 1 ? 3 : 0));
     } else if (dir) {
       chosen = best(votes[dir]);
       decision = 'WAIT';
@@ -421,7 +434,7 @@ function combineReports(results, hints = {}) {
     } else {
       chosen = best(votes.WAIT);
       decision = 'WAIT';
-      confidence = Math.min(95, avg(votes.WAIT) + (n > 1 ? 3 : 0));
+      confidence = Math.min(MAX_SCORE, avg(votes.WAIT) + (n > 1 ? 3 : 0));
     }
   }
 

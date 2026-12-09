@@ -191,7 +191,10 @@ const tag = (label, raw) => ({ engine: label, label, model: label, raw, ms: 10 }
 test('two engines agreeing on SELL raise confidence slightly', () => {
   const out = combineReports([tag('A', sellReading()), tag('B', sellReading())]);
   assert.equal(out.decision, 'SELL');
-  assert.equal(out.confidence, 95);
+  const single = combineReports([tag('A', sellReading())]);
+  assert.ok(out.confidence <= 90, `two agreeing analyses show at most 90 (got ${out.confidence})`);
+  assert.ok(single.confidence <= 80, `one analysis alone shows at most 80 (got ${single.confidence})`);
+  assert.ok(out.confidence > single.confidence);
   assert.equal(out.report.consensus, 'Double-checked: 2 of 2 analyses agree on SELL.');
 });
 

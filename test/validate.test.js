@@ -22,7 +22,7 @@ test('a clean, well-evidenced SELL is published with server-calculated risk to r
 
 test('confidence is never 100 and ignores indicators when none are visible', () => {
   const out = buildReport(sellReading({ evidence: { indicators_support: null }, chart: { visible_indicators: [] } }));
-  assert.equal(out.confidence, 95);
+  assert.ok(out.confidence <= 90, `never near-certain (got ${out.confidence})`);
   const ind = out.report.confidence.checks.find((c) => c.key === 'indicators_support');
   assert.equal(ind.result, 'not_visible');
 });
@@ -207,4 +207,16 @@ test('the AI is told the time and trading session', () => {
   assert.match(userPrompt({}, new Date('2026-12-09T13:00:00Z')), /London and New York overlap/);
   assert.match(userPrompt({}, new Date('2026-12-09T03:00:00Z')), /Asian session/);
   assert.match(userPrompt({ instrument: 'XAUUSD' }, new Date('2026-12-12T10:00:00Z')), /weekend/);
+});
+
+test('honest confidence: warning signs and a too-tight stop lower the score', () => {
+  const clean = buildReport(sellReading({ top: { reasons_against: [] }, evidence: { conflicts: [] } }));
+  const warned = buildReport(sellReading({ top: { reasons_against: ['Sharp rally shows buying pressure.', 'Momentum is turning up.'] }, evidence: { conflicts: [] } }));
+  const pen = (o) => o.report.confidence.penalties.reduce((a, p) => a + p.points, 0);
+  assert.equal(pen(clean), 0);
+  assert.ok(pen(warned) <= -14, `two warning signs cost at least 14 points (got ${pen(warned)})`);
+  assert.ok(warned.report.confidence.setupScore < clean.report.confidence.setupScore);
+  // A stop far closer than the chart's swings is penalised.
+  const tight = buildReport(sellReading({ chart: { visible_price_low: 1.0700, visible_price_high: 1.1000 }, setup: { entry_low: 1.0868, entry_high: 1.0870, stop_loss: 1.0880, take_profit_1: 1.0840, take_profit_2: 1.0800 } }));
+  assert.ok(tight.report.confidence.penalties.some((p) => p.reason.includes('stop loss is very close')));
 });
