@@ -116,10 +116,11 @@ p { margin: 0; }
 /* Verified + founder */
 .verified { display: inline-block; width: 17px; height: 17px; vertical-align: -3px; margin-left: 4px; flex: none; }
 .badge-founder {
-  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 7px;
-  border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--accent-ink);
-  background: rgba(59, 123, 255, .14); border: 1px solid rgba(59, 123, 255, .4);
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px 3px 8px;
+  border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .01em; color: var(--gold-ink, #f6d68a);
+  background: var(--gold-tint, rgba(233, 185, 73, .12)); border: 1px solid rgba(233, 185, 73, .5);
 }
+.badge-founder svg { width: 13px; height: 13px; flex: none; }
 .badge-role { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); color: var(--muted); }
 .badge-role.admin { color: var(--cyan); border-color: rgba(47, 212, 230, .35); }
 .badge-role.suspended { color: var(--sell); border-color: rgba(240, 80, 110, .4); }
@@ -1434,3 +1435,14 @@ body.tm-locked .bottomnav, body.tm-locked .ast-root { display: none !important; 
 .inv-badge.paid { color: var(--buy); border-color: rgba(34, 195, 142, .45); }
 .inv-badge svg { width: 13px; height: 13px; }
 .plan-invite { color: inherit; margin-top: 4px; }
+
+/* Professional profile header */
+.profile-head .who { min-width: 0; flex: 1 1 260px; }
+.profile-head .who h2 { margin: 0; }
+.pf-title { margin: 4px 0 0; font-size: 15px; font-weight: 700; color: var(--text); }
+.pf-roles { margin: 2px 0 0; font-size: 14px; color: var(--muted); line-height: 1.45; }
+.pf-chips { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
+.pf-email { margin: 10px 0 0; font-size: 13px; color: var(--faint); overflow-wrap: anywhere; }
+.pf-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.profile-founder { background: linear-gradient(135deg, rgba(233, 185, 73, .07), transparent 55%), var(--navy); border-color: rgba(233, 185, 73, .28); }
+@media (max-width: 600px) { .pf-actions { margin-left: 0; width: 100%; } .pf-actions .btn { flex: 1; justify-content: center; } }

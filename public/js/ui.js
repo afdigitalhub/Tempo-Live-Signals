@@ -82,7 +82,7 @@ export function verifiedBadge() {
 }
 
 export function founderBadge() {
-  return h('span', { class: 'badge-founder', title: 'Verified founder of TEMPOFX LIVE SIGNALS' }, verifiedBadge(), 'Founder');
+  return h('span', { class: 'badge-founder', title: 'Founder and CEO of TEMPOFX LIVE SIGNALS' }, icon('crown'), 'Founder & CEO');
 }
 
 // The member's plan as a small badge: Pro, Pro Max (gold) or nothing for Free.

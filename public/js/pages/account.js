@@ -16,8 +16,10 @@ export async function render(root, ctx) {
   }
   clear(root, loading('Loading your account'));
   let profile, activity, sess;
+  let founderAbout = null;
   try {
     [profile, activity, sess] = await Promise.all([api.get('/api/profile'), api.get('/api/activity'), api.get('/api/account/sessions')]);
+    if (profile.user.isFounder) founderAbout = (await api.get('/api/public/about').catch(() => null))?.about || null;
   } catch (err) {
     return clear(root, errorBlock(err.message, () => render(root, ctx)));
   }
@@ -27,17 +29,22 @@ export async function render(root, ctx) {
   const photoInput = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
   const avatarSlot = h('button', { class: 'avatar-edit', type: 'button', 'aria-label': 'Change your photo', onclick: () => photoInput.click() },
     avatar(user, 'lg'), h('span', { class: 'avatar-edit-badge' }, icon('image')));
-  const head = h('section', { class: 'panel panel-pad span-12' },
+  const since = new Date(user.createdAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+  const fa = user.isFounder ? (founderAbout || {}) : null;
+  const head = h('section', { class: `panel panel-pad span-12 ${user.isFounder ? 'profile-founder' : ''}` },
     h('div', { class: 'profile-head' },
       avatarSlot,
       h('div', { class: 'who' },
-        h('h2', null, user.displayName, user.isVerified ? verifiedBadge() : null),
-        h('p', { class: 'muted' }, user.email),
-        h('div', { style: 'display:flex;gap:8px;margin-top:8px;flex-wrap:wrap' },
+        h('h2', null, user.displayName, user.isVerified || user.isFounder ? verifiedBadge() : null),
+        fa && fa.name ? h('p', { class: 'pf-title' }, fa.location ? `${fa.name}, ${fa.location}` : fa.name) : null,
+        fa && fa.roles ? h('p', { class: 'pf-roles' }, fa.roles) : null,
+        h('div', { class: 'pf-chips' },
           user.isFounder ? founderBadge() : h('span', { class: `badge-role ${user.role}` }, user.role === 'admin' ? 'Admin' : 'Member'),
           planBadge(user),
-          h('span', { class: 'badge-role' }, `Joined ${new Date(user.createdAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`))),
-      h('div', { style: 'margin-left:auto;display:flex;gap:8px;flex-wrap:wrap' },
+          h('span', { class: 'badge-role' }, `Member since ${since}`)),
+        h('p', { class: 'pf-email' }, user.email)),
+      h('div', { class: 'pf-actions' },
+        user.isFounder ? h('a', { class: 'btn btn-ghost btn-sm', href: '/about', 'data-link': true }, 'View public profile') : null,
         h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => photoInput.click() }, user.avatarUrl ? 'Change photo' : 'Add photo'),
         photoInput)));
   photoInput.addEventListener('change', async () => {
