@@ -57,7 +57,7 @@ test('all engines read the chart at the same time, each with the image and instr
   const o = calls.find((c) => c.url.includes('openai'));
   assert.equal(o.headers.authorization, 'Bearer sk-proj-test-only');
   assert.equal(o.body.model, 'gpt-5-mini');
-  assert.equal(o.body.reasoning_effort, 'low');
+  assert.equal(o.body.reasoning_effort, 'minimal');
   assert.match(o.body.messages[1].content[1].image_url.url, /^data:image\/png;base64,/);
 });
 
@@ -192,7 +192,7 @@ test('two engines agreeing on SELL raise confidence slightly', () => {
   const out = combineReports([tag('A', sellReading()), tag('B', sellReading())]);
   assert.equal(out.decision, 'SELL');
   assert.equal(out.confidence, 95);
-  assert.equal(out.report.consensus, '2 of 2 AI engines agree on SELL.');
+  assert.equal(out.report.consensus, '2 of 2 TEMPOFX AI engines agree on SELL.');
 });
 
 test('engines that disagree on direction give WAIT', () => {
@@ -212,7 +212,7 @@ test('three engines: two SELL and one WAIT gives SELL', () => {
   const wait = sellReading({ top: { decision: 'WAIT' } });
   const out = combineReports([tag('A', sellReading()), tag('B', sellReading()), tag('C', wait)]);
   assert.equal(out.decision, 'SELL');
-  assert.equal(out.report.consensus, '2 of 3 AI engines agree on SELL.');
+  assert.equal(out.report.consensus, '2 of 3 TEMPOFX AI engines agree on SELL.');
 });
 
 test('if every engine fails, the real reason is reported', () => {
@@ -279,4 +279,33 @@ test('speed: a slow engine never holds the answer back; an engine out of credit 
   const r2 = await provider.analyseAll(args);
   assert.equal(calls.filter((c) => c.url.includes('openai')).length, 0, 'skipped while out of credit');
   assert.equal(r2.length, 1);
+});
+
+test('fastest known Gemini model goes first, the quickest one is the backup; unknown before slow', () => {
+  const engine = config.ai.engines.find((e) => e.provider === 'gemini');
+  provider._setModelHealth({
+    'gemini-3.5-flash': { answerMs: 16000, at: Date.now() },
+    'gemini-3.8-flash': { answerMs: 22000, at: Date.now() },
+    'gemini-3-flash-preview': { answerMs: 6000, at: Date.now() },
+    'gemini-3.5-flash-lite': { answerMs: 2500, at: Date.now() },
+  });
+  const order = provider._geminiOrder(engine);
+  assert.equal(order[0], 'gemini-3-flash-preview');
+  assert.equal(order[1], 'gemini-3.5-flash-lite');
+  assert.ok(order.indexOf('gemini-3.7-flash') < order.indexOf('gemini-3.5-flash'), 'unknown before slow');
+  assert.equal(order[order.length - 1], 'gemini-3.8-flash');
+});
+
+test('if GPT refuses the quickest thinking setting, it retries once with low', async () => {
+  let n = 0;
+  mockFetch((url) => {
+    if (isGemini(url)) return geminiAnswer(sellReading());
+    n += 1;
+    return n === 1 ? { status: 400, text: '{"error":{"message":"Unsupported value: \'minimal\' for reasoning_effort"}}' } : openaiAnswer(sellReading());
+  });
+  const results = await provider.analyseAll(args);
+  const oCalls = calls.filter((c) => c.url.includes('openai'));
+  assert.equal(oCalls.length, 2);
+  assert.equal(oCalls[1].body.reasoning_effort, 'low');
+  assert.equal(results.find((r) => r.engine === 'openai').raw.decision, 'SELL');
 });

@@ -75,6 +75,31 @@ async function processAnalysis(id) {
   }
 }
 
+// Members see TEMPOFX AI only: the names of the outside AI services stay private.
+const VENDOR_RE = /\b(?:Google Gemini|OpenAI ChatGPT|Anthropic Claude|OpenRouter|OpenAI|ChatGPT|Gemini|Claude|GPT(?:-[\w.-]+)?|gemini-[\w.-]+)\b/gi;
+function brandSafe(v, key) {
+  if (typeof v === 'string') return v.replace(VENDOR_RE, 'TEMPOFX AI').replace(/(TEMPOFX AI)(?:,? (?:and )?TEMPOFX AI)+/g, '$1');
+  if (Array.isArray(v)) return v.map((x) => brandSafe(x, key));
+  if (v && typeof v === 'object') {
+    const out = {};
+    for (const [k, x] of Object.entries(v)) {
+      if (k === 'model') continue;
+      out[k] = brandSafe(x, k);
+    }
+    if (key === 'engines' || key === 'failedEngines') return out;
+    return out;
+  }
+  return v;
+}
+function publicReport(report) {
+  if (!report) return null;
+  const r = brandSafe(report);
+  const letters = 'ABCDEF';
+  if (Array.isArray(r.engines)) r.engines = r.engines.map((e, i) => ({ ...e, name: `Engine ${letters[i] || i + 1}` }));
+  if (Array.isArray(r.failedEngines)) r.failedEngines = r.failedEngines.map((e, i) => ({ ...e, engine: `Engine ${letters[(r.engines || []).length + i] || i + 1}` }));
+  return r;
+}
+
 function serialize(a) {
   return {
     id: a.id,
@@ -83,8 +108,8 @@ function serialize(a) {
     timeframe: a.timeframe,
     decision: a.decision,
     confidence: a.confidence,
-    report: a.report || null,
-    error: a.error || null,
+    report: publicReport(a.report),
+    error: a.error ? brandSafe(a.error) : null,
     imageUrl: a.file_id ? `/api/files/${a.file_id}` : null,
     durationMs: a.duration_ms,
     createdAt: a.created_at,
@@ -264,4 +289,4 @@ function idle() {
   return running === 0 && queue.length === 0;
 }
 
-module.exports = { register, recoverStale, idle, processAnalysis };
+module.exports = { brandSafeForTest: (r) => publicReport(r), register, recoverStale, idle, processAnalysis };

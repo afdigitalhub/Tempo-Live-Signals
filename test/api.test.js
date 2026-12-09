@@ -422,3 +422,12 @@ test('sign-ups from one network address are rate limited', async () => {
 test('the server never logged a crash during these tests', () => {
   assert.doesNotMatch(srv.stderr(), /"level":"error".*(TypeError|ReferenceError|SyntaxError)/);
 });
+
+test('members never see the names of the outside AI services', async () => {
+  const { brandSafeForTest } = require('../server/routes/analyses');
+  const r = brandSafeForTest({ consensus: 'Analysed by OpenAI ChatGPT.', engines: [{ name: 'Google Gemini', model: 'gemini-3.5-flash', decision: 'SELL' }, { name: 'OpenAI ChatGPT', model: 'openai/gpt-5-mini', decision: 'SELL' }], failedEngines: [{ engine: 'OpenAI ChatGPT', reason: 'OpenAI ChatGPT has no credit left.' }], summary: 'Gemini and GPT see sellers.' });
+  const text = JSON.stringify(r);
+  assert.ok(!/gemini|openai|chatgpt|claude|gpt-|openrouter/i.test(text), text);
+  assert.deepEqual(r.engines.map((e) => e.name), ['Engine A', 'Engine B']);
+  assert.equal(r.consensus, 'Analysed by TEMPOFX AI.');
+});

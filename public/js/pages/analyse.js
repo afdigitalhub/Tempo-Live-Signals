@@ -221,7 +221,8 @@ function processingView(a) {
     h('div', { class: 'processing-text' }, h('div', { class: 'spinner' }), h('div', null,
       h('b', null, 'Analysing your chart ', clock),
       h('ol', { class: 'proc-steps' }, steps),
-      h('p', { class: 'muted' }, 'Usually ready in 5 to 15 seconds. You can leave this page; the result is saved to your history.'))));
+      h('p', { class: 'muted' }, 'Usually ready in 5 to 10 seconds. You can leave this page; the result is saved to your history.'),
+      h('p', { class: 'muted reconnect', hidden: true }, 'Weak connection. Still working, reconnecting…'))));
   let shown = false;
   const tick = () => {
     if (view.isConnected) shown = true;
@@ -266,9 +267,18 @@ async function showAnalysis(root, ctx) {
     try {
       a = (await api.get(`/api/analyses/${ctx.params.id}`)).analysis;
     } catch (err) {
-      if (!stopped) clear(root, errorBlock(err.status === 404 ? 'This analysis was not found. It may have been deleted.' : err.message, err.status === 404 ? null : load));
+      if (stopped) return;
+      // A short drop in the phone's internet must not stop the result from arriving: keep checking quietly.
+      if ((err.status === 0 || err.status >= 500) && Date.now() - started < 180_000) {
+        const note = root.querySelector('.processing .reconnect');
+        if (note) note.hidden = false;
+        timer = setTimeout(load, 1500);
+        return;
+      }
+      clear(root, errorBlock(err.status === 404 ? 'This analysis was not found. It may have been deleted.' : err.message, err.status === 404 ? null : load));
       return;
     }
+    { const note = root.querySelector('.processing .reconnect'); if (note) note.hidden = true; }
     if (stopped) return;
     const back = h('a', { class: 'back-link', href: '/analyse', 'data-link': true }, icon('back'), 'All analyses');
     if (a.status === 'processing') {
@@ -387,7 +397,18 @@ async function showUpload(root, ctx) {
     try {
       const blob = await prepareImage(file);
       if (blob.size > MAX_BYTES) throw new Error('This image is too large. Please upload a screenshot under 8 MB.');
-      const r = await api.upload('/api/analyses', blob);
+      // Up to 3 tries, so a weak signal for a second does not cancel the upload.
+      let r;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          r = await api.upload('/api/analyses', blob);
+          break;
+        } catch (e) {
+          if (e.status !== 0 || attempt >= 3) throw e;
+          zoneMsg.textContent = 'Weak connection, retrying';
+          await new Promise((res) => setTimeout(res, 1500 * attempt));
+        }
+      }
       ctx.navigate(`/analyse/${r.analysis.id}`);
     } catch (err) {
       if (err.details && err.details.upgrade) {

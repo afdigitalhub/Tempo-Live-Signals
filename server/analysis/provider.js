@@ -79,7 +79,7 @@ const GEMINI_FORMATS = [
 ];
 const geminiState = { format: 0, thinking: true };
 // Most charts are read in 4 to 8 seconds; after this long a second model is started on the same chart and the first good answer wins.
-const HEDGE_MS = Number(process.env.AI_HEDGE_MS) || 4500;
+const HEDGE_MS = Number(process.env.AI_HEDGE_MS) || 4000;
 
 // Google models tried in order of preference. The brain checks them regularly and uses the fastest
 // one that is answering, so a slow or busy model never blocks analyses.
@@ -134,13 +134,27 @@ function geminiModelsFor(engine, { preferLight = false } = {}) {
   // Preference order = quality order (the configured model first, the lighter "lite" models last).
   let list = [...new Set([engine.model, ...GEMINI_CANDIDATES])].filter(usable);
   if (preferLight) list = [...list.filter((m) => /lite/.test(m)), ...list.filter((m) => !/lite/.test(m))];
-  const speed = (m) => (modelHealth.get(m) && modelHealth.get(m).answerMs) || null;
-  const known = list.filter((m) => speed(m) !== null);
-  const fastest = known.length ? Math.min(...known.map(speed)) : 0;
-  // A stronger model is preferred unless real answers show it is clearly slower (more than 6 seconds behind).
-  const slow = list.filter((m) => speed(m) !== null && speed(m) > fastest + 6000);
+  // Speed first: members expect an answer in 5 to 10 seconds. A model measured within the last 6 hours
+  // is "fast" if it answers in under 9 seconds. Fast models go first (strongest first), then models
+  // not measured recently, then slow ones. The backup started after HEDGE_MS is the fastest known model.
+  const FRESH = 6 * 60 * 60 * 1000;
+  const speed = (m) => {
+    const hl = modelHealth.get(m);
+    return hl && hl.answerMs && (!hl.at || Date.now() - hl.at < FRESH) ? hl.answerMs : null;
+  };
   const struggling = list.filter((m) => modelHealth.get(m) && modelHealth.get(m).failedAt && Date.now() - modelHealth.get(m).failedAt < 10 * 60 * 1000);
-  return [...list.filter((m) => !slow.includes(m) && !struggling.includes(m)), ...slow.filter((m) => !struggling.includes(m)), ...struggling];
+  const ok = list.filter((m) => !struggling.includes(m));
+  const fast = ok.filter((m) => speed(m) !== null && speed(m) <= 9000);
+  const unknown = ok.filter((m) => speed(m) === null);
+  const slow = ok.filter((m) => speed(m) !== null && speed(m) > 9000).sort((a, b) => speed(a) - speed(b));
+  const order = [...fast, ...unknown, ...slow, ...struggling];
+  // Put the quickest known model second, so the backup that starts after a few seconds answers fast.
+  const quickest = fast.slice().sort((a, b) => speed(a) - speed(b))[0];
+  if (quickest && order[0] !== quickest && order.length > 2) {
+    order.splice(order.indexOf(quickest), 1);
+    order.splice(1, 0, quickest);
+  }
+  return order;
 }
 
 function allModelsExhausted(engine) {
@@ -287,7 +301,7 @@ async function withGeminiModels(engine, run, { preferLight = false, hedgeMs = 0 
         // The model that lost the race is remembered as slow, so the next chart starts on the faster one.
         const hl = modelHealth.get(r.model) || {};
         const waited = Date.now() - r.started;
-        modelHealth.set(r.model, { ...hl, answerMs: Math.max(hl.answerMs || 0, waited) });
+        modelHealth.set(r.model, { ...hl, answerMs: Math.max(hl.answerMs || 0, waited), at: Date.now() });
       }
       noteModelSuccess(result.model, result.ms);
       return result.out;
@@ -323,15 +337,29 @@ async function withGeminiModels(engine, run, { preferLight = false, hedgeMs = 0 
 const oaExtra = (engine) => {
   const m = String(engine.model).replace(/^openai\//, '');
   if (!/^(gpt-5|o\d)/.test(m)) return {};
-  return engine.via === 'openrouter' ? { reasoning: { effort: 'low' } } : { reasoning_effort: 'low' };
+  const effort = gptEffort.get(engine.id) || 'minimal';
+  return engine.via === 'openrouter' ? { reasoning: { effort } } : { reasoning_effort: effort };
 };
+// GPT-5 thinks before answering; "minimal" answers fastest. If a service refuses it, "low" is used instead.
+const gptEffort = new Map();
 const oaUrl = (engine) => `${engine.baseUrl || 'https://api.openai.com/v1'}/chat/completions`;
 const oaHeaders = (engine) => ({
   authorization: `Bearer ${engine.apiKey}`, 'content-type': 'application/json',
   ...(engine.via === 'openrouter' ? { 'http-referer': config.appUrl || 'https://tempo-live-signals.onrender.com', 'x-title': 'TEMPOFX LIVE SIGNALS' } : {}),
 });
 
-async function openaiAnalyse(engine, { image, mime, hints }, timeoutMs) {
+async function openaiAnalyse(engine, args, timeoutMs) {
+  try {
+    return await openaiAnalyseOnce(engine, args, timeoutMs);
+  } catch (err) {
+    if (err && err.effortRejected && gptEffort.get(engine.id) !== 'low') {
+      gptEffort.set(engine.id, 'low');
+      return openaiAnalyseOnce(engine, args, timeoutMs);
+    }
+    throw err;
+  }
+}
+async function openaiAnalyseOnce(engine, { image, mime, hints }, timeoutMs) {
   const res = await post(oaUrl(engine), oaHeaders(engine), {
     model: engine.model,
     ...oaExtra(engine),
@@ -344,7 +372,15 @@ async function openaiAnalyse(engine, { image, mime, hints }, timeoutMs) {
       ] },
     ],
   }, timeoutMs);
-  if (!res.ok) throw commonError(engine, res.status, await res.text().catch(() => ''));
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    if (res.status === 400 && /reasoning|effort|minimal/i.test(text)) {
+      const e = new AnalysisError('retry with a different thinking setting');
+      e.effortRejected = true;
+      throw e;
+    }
+    throw commonError(engine, res.status, text);
+  }
   const data = await res.json();
   const msg = data.choices && data.choices[0] && data.choices[0].message;
   if (!msg || msg.refusal) throw new AnalysisError('This image could not be analysed. Please upload a normal chart screenshot.');
@@ -623,5 +659,7 @@ module.exports = {
   AnalysisError,
   probe,
   parseGeminiJson,
-  _resetGeminiFormat: () => { geminiState.format = 0; geminiState.thinking = true; modelHealth.clear(); engineCooldown.clear(); },
+  _setModelHealth: (obj) => { modelHealth.clear(); for (const [m, v] of Object.entries(obj)) modelHealth.set(m, v); },
+  _geminiOrder: (engine) => geminiModelsFor(engine),
+  _resetGeminiFormat: () => { geminiState.format = 0; geminiState.thinking = true; modelHealth.clear(); engineCooldown.clear(); gptEffort.clear(); },
 };

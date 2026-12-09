@@ -406,7 +406,7 @@ function combineReports(results, hints = {}) {
     chosen = best(completed);
     decision = 'WAIT';
     confidence = Math.max(50, Math.min(80, avg(completed)));
-    reasons.push(`The AI engines disagree: ${votes.BUY.map((o) => o.engine).join(', ')} ${votes.BUY.length > 1 ? 'see' : 'sees'} a BUY and ${votes.SELL.map((o) => o.engine).join(', ')} ${votes.SELL.length > 1 ? 'see' : 'sees'} a SELL.`);
+    reasons.push(`The AI engines disagree: ${votes.BUY.length} ${votes.BUY.length > 1 ? 'see' : 'sees'} a BUY and ${votes.SELL.length} ${votes.SELL.length > 1 ? 'see' : 'sees'} a SELL.`);
   } else {
     const dir = votes.BUY.length ? 'BUY' : votes.SELL.length ? 'SELL' : null;
     if (dir && votes[dir].length > n / 2) {
@@ -458,7 +458,7 @@ function combineReports(results, hints = {}) {
   report.engines = engines;
   report.failedEngines = failed;
   const agree = completed.filter((o) => o.decision === decision).length;
-  report.consensus = n > 1 ? `${agree} of ${n} AI engines agree on ${decision}.` : `Analysed by ${chosen.engine}.`;
+  report.consensus = n > 1 ? `${agree} of ${n} TEMPOFX AI engines agree on ${decision}.` : 'Analysed by TEMPOFX AI.';
 
   return { status: 'completed', instrument: chosen.instrument, timeframe: chosen.timeframe, decision, confidence, report, model: ok.map((o) => o.model).join(' + ') };
 }

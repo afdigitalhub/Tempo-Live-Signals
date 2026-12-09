@@ -37,7 +37,7 @@ test('OpenRouter becomes the GPT engine and is asked for GPT-5 mini with quick t
     assert.equal(o.url, 'https://openrouter.ai/api/v1/chat/completions');
     assert.equal(o.headers.authorization, 'Bearer sk-or-v1-test-only');
     assert.equal(o.body.model, 'openai/gpt-5-mini');
-    assert.deepEqual(o.body.reasoning, { effort: 'low' });
+    assert.deepEqual(o.body.reasoning, { effort: 'minimal' });
     assert.ok(!seen.some((c) => c.url.includes('api.openai.com')), 'the old key is not used');
   } finally {
     global.fetch = real;
