@@ -88,7 +88,8 @@ test('new members start on Free and see all three plans with prices', async () =
   const r = await ama.get('/api/plans');
   assert.equal(r.status, 200);
   assert.deepEqual(r.data.plans.map((p) => p.id), ['free', 'pro', 'promax']);
-  assert.deepEqual(r.data.plans[1].prices, { week: 30, month: 100, quarter: 250 });
+  assert.deepEqual(r.data.plans[1].prices, { week: 20, month: 70, quarter: 180 });
+  assert.deepEqual(r.data.plans[2].prices, { week: 40, month: 140, quarter: 360 });
   assert.equal(r.data.currency, 'GHS');
   assert.equal(r.data.payments.ready, true);
   assert.equal(r.data.current.plan, 'free');
@@ -108,16 +109,17 @@ test('Free gives 3 analyses in total; the 4th asks to upgrade', async () => {
   assert.equal(blocked.data.error.details.upgrade, true);
 });
 
-test('Free members cannot use the MT5 dashboard', async () => {
+test('Free members cannot use the MT5 dashboard or the performance report', async () => {
   const r = await ama.upload('/api/account-sync', Buffer.from('x'), 'image/png');
   assert.equal(r.status, 402);
   assert.equal(r.data.error.code, 'plan_required');
+  assert.equal((await ama.get('/api/analyses/report')).status, 402);
 });
 
 test('paying switches Pro on automatically, once, for the right time', async () => {
   const ref = await checkout(ama, 'pro', 'month');
   const init = paystack.inits.at(-1);
-  assert.equal(init.amount, 10000, 'GH₵100 in pesewas');
+  assert.equal(init.amount, 7000, 'GH₵70 in pesewas');
   assert.equal(init.currency, 'GHS');
   assert.equal(init.email, 'ama@test.dev');
   assert.deepEqual(init.channels, ['mobile_money', 'card']);
@@ -144,6 +146,16 @@ test('paying switches Pro on automatically, once, for the right time', async () 
 
   const q = (await ama.get('/api/analyses/quota')).data;
   assert.deepEqual([q.limit, q.per, q.plan], [15, 'day', 'pro']);
+
+  // The Pro performance report counts only the member's own BUY and SELL results.
+  await db.query(`INSERT INTO analyses (user_id, status, instrument, timeframe, decision, confidence, outcome) VALUES
+    ($1, 'completed', 'XAUUSD', 'M15', 'SELL', 82, 'tp2'), ($1, 'completed', 'XAUUSD', 'M15', 'BUY', 74, 'sl'),
+    ($1, 'completed', 'EURUSD', 'H1', 'BUY', 66, 'tp1'), ($1, 'completed', 'EURUSD', 'H1', 'WAIT', 60, NULL)`, [amaId]);
+  const rep = (await ama.get('/api/analyses/report')).data;
+  assert.deepEqual([rep.overall.signals, rep.overall.wins, rep.overall.losses, rep.overall.hitRate, rep.tp2], [3, 2, 1, 67, 1]);
+  assert.deepEqual(rep.byInstrument.find((g) => g.key === 'XAUUSD'), { key: 'XAUUSD', signals: 2, wins: 1, losses: 1, notTriggered: 0, hitRate: 50 });
+  assert.equal(rep.byConfidence.find((g) => g.key === '80% and above').hitRate, 100);
+  assert.equal((await kojo.get('/api/analyses/report')).status, 402, 'Kojo is still on Free here');
   assert.equal(q.remaining, 15, 'old trial analyses are outside the last 24 hours');
   assert.notEqual((await ama.upload('/api/account-sync', Buffer.from('x'), 'image/png')).status, 402, 'MT5 dashboard is open on Pro');
 });
@@ -167,7 +179,7 @@ test('a payment of the wrong amount never switches a plan on', async () => {
 
 test('the signed Paystack webhook switches Pro Max on even if the member never comes back', async () => {
   const ref = await checkout(kojo, 'promax', 'quarter');
-  assert.equal(paystack.inits.at(-1).amount, 50000);
+  assert.equal(paystack.inits.at(-1).amount, 36000);
   paystack.tx[ref].status = 'success';
 
   // Forged calls are refused.
@@ -224,7 +236,7 @@ test('the founder is unlimited, sees every payment and can give or end a plan', 
   const o = (await founder.get('/api/admin/overview')).data.counts;
   assert.equal(o.proActive, 1);
   assert.equal(o.proMaxActive, 1);
-  assert.equal(o.revenueTotal, 100 + 30 + 500 + 120);
+  assert.equal(o.revenueTotal, 70 + 20 + 360 + 120);
 
   assert.equal((await ama.post(`/api/admin/users/${kojoId}/plan`, { plan: 'free' })).status, 403, 'members cannot change plans');
   const gift = await founder.post(`/api/admin/users/${amaId}/plan`, { plan: 'promax', period: 'week' });

@@ -3,6 +3,7 @@
 const config = require('../config');
 const db = require('../db');
 const plans = require('../lib/plans');
+const { sessionOf } = require('../broker/sync');
 const { HttpError, bad, notFound } = require('../lib/http');
 const { requireUser } = require('../lib/router');
 const { audit, UUID_RE, getConfig } = require('../lib/common');
@@ -14,21 +15,27 @@ const MAX_CONCURRENT = 4;
 let running = 0;
 const queue = [];
 
-function schedule(job) {
+// Pro Max (and staff) charts go to the front of the line when the engine is busy; everyone else in order.
+function schedule(job, priority = false) {
   return new Promise((resolve) => {
     const run = async () => {
       running += 1;
       try {
-        await job();
+        resolve(await job());
+      } catch (err) {
+        console.error(JSON.stringify({ level: 'error', msg: 'analysis job failed', error: err.message }));
+        resolve(null);
       } finally {
         running -= 1;
-        resolve();
         const next = queue.shift();
-        if (next) next();
+        if (next) next.run();
       }
     };
     if (running < MAX_CONCURRENT) run();
-    else queue.push(run);
+    else if (priority) {
+      const at = queue.findIndex((q) => !q.priority);
+      queue.splice(at < 0 ? queue.length : at, 0, { run, priority });
+    } else queue.push({ run, priority });
   });
 }
 
@@ -127,7 +134,7 @@ function register(router) {
       [ctx.user.id, file.id, hints.instrument, hints.timeframe]
     );
     await audit(ctx, 'analysis.started', { targetType: 'analysis', targetId: a.id });
-    schedule(() => processAnalysis(a.id));
+    schedule(() => processAnalysis(a.id), plans.atLeast(ctx.user, 'promax'));
     ctx.status = 202;
     return { analysis: serialize(a) };
   });
@@ -146,7 +153,7 @@ function register(router) {
       [ctx.user.id, prev.file_id, hints.instrument, hints.timeframe]
     );
     await audit(ctx, 'analysis.rerun', { targetType: 'analysis', targetId: a.id, details: { from: ctx.params.id } });
-    schedule(() => processAnalysis(a.id));
+    schedule(() => processAnalysis(a.id), plans.atLeast(ctx.user, 'promax'));
     ctx.status = 202;
     return { analysis: serialize(a) };
   });
@@ -161,6 +168,42 @@ function register(router) {
       [ctx.user.id, size, (page - 1) * size]
     );
     return { analyses: rows.map(serialize), total: rows[0] ? rows[0].total : 0, page, pageSize: size };
+  });
+
+  // Pro: how the member's own TEMPOFX signals played out, by pair, timeframe, session and confidence.
+  router.get('/api/analyses/report', requireUser, async (ctx) => {
+    if (!plans.atLeast(ctx.user, 'pro')) throw new HttpError(402, 'plan_required', 'The signal performance report is part of Pro and Pro Max.', { upgrade: true });
+    const rows = await db.many(
+      `SELECT instrument, timeframe, decision, confidence, outcome, created_at FROM analyses
+        WHERE user_id = $1 AND status = 'completed' AND decision IN ('BUY', 'SELL')`, [ctx.user.id]);
+    const band = (c) => (c >= 80 ? '80% and above' : c >= 70 ? '70% to 79%' : 'Below 70%');
+    const SESSIONS = { asian: 'Asian session', london: 'London session', overlap: 'London and New York overlap', new_york: 'New York session', other: 'Late New York' };
+    const group = (keyOf) => {
+      const m = new Map();
+      for (const r of rows) {
+        const k = keyOf(r);
+        if (!k) continue;
+        const g = m.get(k) || { key: k, signals: 0, wins: 0, losses: 0, notTriggered: 0 };
+        g.signals += 1;
+        if (r.outcome === 'tp1' || r.outcome === 'tp2') g.wins += 1;
+        else if (r.outcome === 'sl') g.losses += 1;
+        else if (r.outcome === 'not_triggered') g.notTriggered += 1;
+        m.set(k, g);
+      }
+      return [...m.values()]
+        .map((g) => ({ ...g, hitRate: g.wins + g.losses ? Math.round((g.wins / (g.wins + g.losses)) * 100) : null }))
+        .sort((x, y) => y.signals - x.signals);
+    };
+    const all = group(() => 'All signals')[0] || { key: 'All signals', signals: 0, wins: 0, losses: 0, notTriggered: 0, hitRate: null };
+    return {
+      overall: all,
+      tp2: rows.filter((r) => r.outcome === 'tp2').length,
+      byInstrument: group((r) => r.instrument || 'Unknown'),
+      byTimeframe: group((r) => r.timeframe || 'Unknown'),
+      bySession: group((r) => SESSIONS[sessionOf(r.created_at)]),
+      byConfidence: group((r) => band(r.confidence || 0)),
+      byDecision: group((r) => r.decision),
+    };
   });
 
   router.get('/api/analyses/:id', requireUser, async (ctx) => {

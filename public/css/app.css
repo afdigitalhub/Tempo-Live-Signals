@@ -1137,3 +1137,18 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 @media (max-width: 560px) { .pay-lock { flex-basis: 100%; } }
 .topbar .top-upgrade svg { width: 16px; height: 16px; flex: none; }
 .topbar .top-plan .badge-plan svg { width: 13px; height: 13px; }
+.perf .panel-head .badge-plan { font-size: 11px; }
+.perf-top { grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line-soft); border-radius: 14px; margin-bottom: 16px; }
+@media (max-width: 640px) { .perf-top { grid-template-columns: repeat(2, minmax(0, 1fr)); } .perf-top > div:nth-child(2) { border-right: 0; } .perf-top > div:nth-child(-n+2) { border-bottom: 1px solid var(--line-soft); } }
+.perf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 28px; }
+@media (max-width: 860px) { .perf-grid { grid-template-columns: 1fr; } }
+.perf-block h3 { font-size: 14px; color: var(--muted); margin: 0 0 10px; font-weight: 700; }
+.perf-rows { display: grid; gap: 10px; }
+.perf-row { display: grid; grid-template-columns: minmax(90px, 1.1fr) 1.4fr auto; gap: 4px 12px; align-items: center; }
+.perf-key { font-weight: 700; color: var(--ink); font-size: 14px; }
+.perf-bar { height: 8px; border-radius: 99px; background: var(--raised); overflow: hidden; }
+.perf-bar i { display: block; height: 100%; border-radius: 99px; background: var(--faint); }
+.perf-bar i.good { background: var(--buy); }
+.perf-bar i.bad { background: var(--sell); }
+.perf-row b { font-size: 14px; min-width: 70px; text-align: right; }
+.perf-row small { grid-column: 1 / -1; color: var(--faint); font-size: 12.5px; margin-top: -2px; }

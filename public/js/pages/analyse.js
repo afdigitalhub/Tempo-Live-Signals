@@ -74,7 +74,7 @@ function confidenceDetails(c) {
   return details;
 }
 
-function reportView(a, { onRerun, onDelete, onOutcome }) {
+function reportView(a, { onRerun, onDelete, onOutcome, user }) {
   const r = a.report;
   const d = r.decision;
   const p = r.precision;
@@ -177,7 +177,26 @@ function reportView(a, { onRerun, onDelete, onOutcome }) {
       h('small', { class: 'faint' }, 'Recording results lets TEMPOFX measure how reliable its confidence scores really are.'));
   }
 
+  // Pro Max: a branded signal card to share on WhatsApp, Telegram or Instagram.
+  let share = null;
+  if ((d === 'BUY' || d === 'SELL') && complete) {
+    const canShare = user && (user.unlimited || user.plan === 'promax');
+    share = canShare
+      ? h('button', { class: 'btn btn-gold', type: 'button', onclick: async (e) => {
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          try {
+            const { shareSignalCard } = await import('./signal-card.js');
+            const how = await shareSignalCard(a, user);
+            if (how === 'downloaded') toast('Signal card saved to your downloads', 'ok');
+          } catch (err) { toast(err.message, 'error'); }
+          btn.disabled = false;
+        } }, icon('send'), 'Share signal card')
+      : h('a', { class: 'btn btn-ghost', href: '/plans', 'data-link': true }, icon('crown'), 'Share card: Pro Max');
+  }
+
   const actions = h('div', { class: 'r-actions' },
+    share,
     h('a', { class: 'btn btn-primary', href: '/analyse', 'data-link': true }, icon('upload'), 'Analyse another chart'),
     h('button', { class: 'btn btn-ghost', type: 'button', onclick: onDelete }, icon('trash'), 'Delete'));
 
@@ -241,6 +260,7 @@ async function showAnalysis(root, ctx) {
       return clear(root, back, failedView(a, retry));
     }
     clear(root, back, reportView(a, {
+      user: ctx.user,
       onRerun: (inst, tf, btn) => rerun(inst, tf, btn),
       onDelete: async () => {
         if (!confirmDelete()) return;

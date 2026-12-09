@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { mountAccount } from './account-panel.js';
 import { founderLine } from '../assistant.js';
-import { h, clear, icon, fmtMoney, timeAgo, loading, errorBlock, founderBadge, verifiedBadge, toast, planBadge } from '../ui.js';
+import { h, clear, icon, fmtMoney, timeAgo, loading, errorBlock, founderBadge, verifiedBadge, toast, planBadge, upgradeCard } from '../ui.js';
 
 function equityChart(points) {
   const W = 800, H = 200, padT = 16, padB = 18;
@@ -85,7 +85,46 @@ function buildMain(d, ctx) {
       ? `Of the BUY and SELL setups you recorded, ${wins} reached a target and ${a.outcomes.sl || 0} hit the stop loss.`
       : 'Record how each BUY or SELL played out on its report. Your real hit rate will show here.'));
 
-  return [pulse, recent, summary];
+  return [pulse, recent, summary, performanceReport(ctx)];
+}
+
+// Pro: where the member's TEMPOFX signals work best, from the results they recorded.
+function performanceReport(ctx) {
+  const u = ctx.user;
+  const panel = h('section', { class: 'panel panel-pad span-12 perf' },
+    h('div', { class: 'panel-head' }, h('h2', null, 'Signal performance report'), planBadge({ plan: 'pro' })));
+  if (!u.unlimited && u.plan === 'free') {
+    panel.append(upgradeCard('See where your signals win', 'Pro shows your hit rate by pair, timeframe, trading session and confidence, from the results you record.', 'Unlock with Pro'));
+    return panel;
+  }
+  const body = h('div', null, loading(''));
+  panel.append(body);
+  const table = (title, groups) => h('div', { class: 'perf-block' },
+    h('h3', null, title),
+    groups.length
+      ? h('div', { class: 'perf-rows' }, groups.map((g) => h('div', { class: 'perf-row' },
+          h('span', { class: 'perf-key' }, g.key),
+          h('span', { class: 'perf-bar' }, h('i', { class: g.hitRate === null ? '' : g.hitRate >= 50 ? 'good' : 'bad', style: `width:${g.hitRate ?? 0}%` })),
+          h('b', null, g.hitRate === null ? 'No results' : `${g.hitRate}%`),
+          h('small', null, `${g.wins} won, ${g.losses} lost, ${g.signals} signal${g.signals === 1 ? '' : 's'}`))))
+      : h('p', { class: 'muted' }, 'No BUY or SELL signals yet.'));
+  api.get('/api/analyses/report').then((r) => {
+    const o = r.overall;
+    if (!o.signals) return clear(body, h('p', { class: 'empty-inline' }, h('b', null, 'No signals yet'), 'Analyse a chart. Every BUY or SELL you get, and its result, builds this report.'));
+    clear(body,
+      h('div', { class: 'stat-strip perf-top' },
+        h('div', null, h('span', null, 'Hit rate'), h('b', null, o.hitRate === null ? '—' : `${o.hitRate}%`)),
+        h('div', null, h('span', null, 'Reached a target'), h('b', null, String(o.wins))),
+        h('div', null, h('span', null, 'Hit stop loss'), h('b', null, String(o.losses))),
+        h('div', null, h('span', null, 'Reached TP2'), h('b', null, String(r.tp2)))),
+      o.wins + o.losses === 0 ? h('p', { class: 'muted small-note' }, 'Open any BUY or SELL report and tap how it played out. The hit rates fill in from your results.') : null,
+      h('div', { class: 'perf-grid' },
+        table('By pair', r.byInstrument),
+        table('By timeframe', r.byTimeframe),
+        table('By session', r.bySession),
+        table('By confidence', r.byConfidence)));
+  }).catch((err) => clear(body, h('p', { class: 'muted' }, err.message)));
+  return panel;
 }
 
 export async function render(root, ctx) {

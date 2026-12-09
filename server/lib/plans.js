@@ -10,7 +10,7 @@ const PERIODS = { week: 7, month: 30, quarter: 90 };
 const PERIOD_LABELS = { week: '1 week', month: '1 month', quarter: '3 months' };
 const RANK = { free: 0, pro: 1, promax: 2 };
 
-const DEFAULT_PRICES = { pro: { week: 30, month: 100, quarter: 250 }, promax: { week: 60, month: 200, quarter: 500 } };
+const DEFAULT_PRICES = { pro: { week: 20, month: 70, quarter: 180 }, promax: { week: 40, month: 140, quarter: 360 } };
 const CURRENCY = 'GHS';
 
 const PLANS = {
@@ -42,7 +42,8 @@ const PLANS = {
     blueCheck: false,
     features: [
       '15 chart analyses every day',
-      'Entry, stop loss, TP1 and TP2 on every signal',
+      'Entry, stop loss, TP1, TP2, lot size and trade plan',
+      'Signal performance report: your hit rate by pair, timeframe, session and confidence',
       'Full Academy, every module',
       'MT5 account dashboard from screenshots',
       'Assistant without a daily cap',
@@ -60,9 +61,10 @@ const PLANS = {
     features: [
       '40 chart analyses every day',
       'Everything in Pro',
+      'Priority analysis: your charts go first when TEMPOFX is busy',
+      'Share-ready signal cards with your name for WhatsApp, Telegram and Instagram',
       'Blue check on your name while your plan is active',
-      'Pro Max badge on your profile',
-      'First in line for new TEMPOFX features',
+      'Gold Pro Max badge',
     ],
   },
 };
