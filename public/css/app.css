@@ -1009,3 +1009,4 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .r-why-lead { margin: -2px 0 10px; color: var(--ink-2); font-size: 15px; line-height: 1.5; }
 .r-why.lean { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--hair); }
 .r-why.lean h3 { color: var(--muted); }
+.cc-link-out { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; } .cc-link-out .copy-box { flex: 1 1 260px; }

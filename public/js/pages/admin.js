@@ -38,8 +38,8 @@ async function overview(el) {
               : !o.health.engineCheck || !o.health.engineCheck.engines
                 ? [svc('AI analysis brain', true, `Connected: ${s.ai.engines.join(', ')}. Start-up check still running.`)]
                 : o.health.engineCheck.engines.map((e) => svc(e.label, e.ok, e.ok ? `Connected and working (${e.model}${e.ms ? `, recent answers in ${(e.ms / 1000).toFixed(1)} s` : ''}).${e.note ? ` ${e.note}.` : ''}` : `${e.reason}`))),
-            svc('Market data', s.marketData.configured, s.marketData.configured ? `Connected (${s.marketData.provider}).` : 'Not connected yet. Needed for the live chart.'),
-            svc('Password reset emails', s.email.configured, s.email.configured ? 'Connected.' : 'Not connected. Use "Reset link" on a member to help them.'),
+            svc('Live prices and news calendar', true, 'TradingView, free and live.'),
+            svc('Password help', true, s.email.configured ? 'Reset links are emailed automatically.' : 'Requests appear under Members. Tap "Create reset link" and send it.'),
             svc('Server', true, `Up for ${Math.round(o.health.uptimeSeconds / 60)} minutes, using ${o.health.memoryMb} MB of memory.`)))));
   } catch (err) {
     clear(el, errorBlock(err.message, () => overview(el)));
@@ -81,7 +81,41 @@ async function members(el, me) {
               await api.post(`/api/admin/verification-requests/${r.id}`, { decision, note });
               toast(decision === 'approve' ? `${r.user.displayName} now has the blue check` : 'Request declined', 'ok');
             } catch (err) { toast(err.message, 'error'); }
-            loadRequests(); load();
+            loadRequests();
+
+  // Password help: members who tapped "Forgot password".
+  const help = h('div', { class: 'cc-requests' });
+  requests.after(help);
+  async function loadHelp() {
+    try {
+      const { requests: rs } = await api.get('/api/admin/password-help');
+      if (!rs.length) return clear(help);
+      clear(help, h('section', { class: 'panel panel-pad cc-req-panel' },
+        h('div', { class: 'panel-head' }, h('h2', null, `Password help (${rs.length})`), h('span', { class: 'muted' }, 'Members who forgot their password')),
+        h('div', { class: 'cc-list' }, rs.map((r) => {
+          const out = h('div', { class: 'cc-link-out' });
+          const btn = h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: async () => {
+            btn.disabled = true;
+            try {
+              const x = await api.post(`/api/admin/password-help/${r.id}/link`);
+              const body = `Hello ${x.displayName},\n\nHere is your secure link to set a new TEMPOFX password. It works once, for ${x.minutes} minutes:\n\n${x.link}\n\nIf you did not ask for this, you can ignore this email.\n\nTEMPOFX`;
+              clear(out,
+                h('div', { class: 'copy-box' }, h('input', { class: 'input', value: x.link, readonly: true, onclick: (e) => e.target.select() }),
+                  h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => navigator.clipboard.writeText(x.link).then(() => toast('Link copied', 'ok')) }, 'Copy')),
+                h('a', { class: 'btn btn-primary btn-sm', href: `mailto:${x.email}?subject=${encodeURIComponent('Your TEMPOFX password reset link')}&body=${encodeURIComponent(body)}` }, 'Send by email'));
+              btn.remove();
+            } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
+          } }, 'Create reset link');
+          return h('article', { class: 'cc-member cc-req' },
+            presenceAvatar(r.user, r.user.online),
+            h('div', { class: 'cc-who' }, h('b', null, r.user.displayName), h('small', null, r.user.email), h('div', { class: 'cc-meta' }, h('span', null, `Asked ${timeAgo(r.createdAt)}`))),
+            h('div', { class: 'cc-actions' }, btn, out));
+        }))));
+    } catch (err) {
+      clear(help, errorBlock(err.message, loadHelp));
+    }
+  }
+  loadHelp(); load();
           };
           return h('article', { class: 'cc-member cc-req' },
             presenceAvatar(r.user, r.user.online),
@@ -102,6 +136,40 @@ async function members(el, me) {
     }
   }
   loadRequests();
+
+  // Password help: members who tapped "Forgot password".
+  const help = h('div', { class: 'cc-requests' });
+  requests.after(help);
+  async function loadHelp() {
+    try {
+      const { requests: rs } = await api.get('/api/admin/password-help');
+      if (!rs.length) return clear(help);
+      clear(help, h('section', { class: 'panel panel-pad cc-req-panel' },
+        h('div', { class: 'panel-head' }, h('h2', null, `Password help (${rs.length})`), h('span', { class: 'muted' }, 'Members who forgot their password')),
+        h('div', { class: 'cc-list' }, rs.map((r) => {
+          const out = h('div', { class: 'cc-link-out' });
+          const btn = h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: async () => {
+            btn.disabled = true;
+            try {
+              const x = await api.post(`/api/admin/password-help/${r.id}/link`);
+              const body = `Hello ${x.displayName},\n\nHere is your secure link to set a new TEMPOFX password. It works once, for ${x.minutes} minutes:\n\n${x.link}\n\nIf you did not ask for this, you can ignore this email.\n\nTEMPOFX`;
+              clear(out,
+                h('div', { class: 'copy-box' }, h('input', { class: 'input', value: x.link, readonly: true, onclick: (e) => e.target.select() }),
+                  h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => navigator.clipboard.writeText(x.link).then(() => toast('Link copied', 'ok')) }, 'Copy')),
+                h('a', { class: 'btn btn-primary btn-sm', href: `mailto:${x.email}?subject=${encodeURIComponent('Your TEMPOFX password reset link')}&body=${encodeURIComponent(body)}` }, 'Send by email'));
+              btn.remove();
+            } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
+          } }, 'Create reset link');
+          return h('article', { class: 'cc-member cc-req' },
+            presenceAvatar(r.user, r.user.online),
+            h('div', { class: 'cc-who' }, h('b', null, r.user.displayName), h('small', null, r.user.email), h('div', { class: 'cc-meta' }, h('span', null, `Asked ${timeAgo(r.createdAt)}`))),
+            h('div', { class: 'cc-actions' }, btn, out));
+        }))));
+    } catch (err) {
+      clear(help, errorBlock(err.message, loadHelp));
+    }
+  }
+  loadHelp();
 
   const act = (label, cls, fn) => h('button', { class: `btn btn-sm ${cls}`, type: 'button', onclick: async (e) => {
     e.currentTarget.disabled = true;
@@ -198,7 +266,6 @@ async function settings(el, me) {
     const { config } = await api.get('/api/admin/config');
     const open = h('input', { type: 'checkbox', checked: config.registrations_open === true, disabled: !me.isFounder });
     const limit = h('input', { class: 'input', type: 'number', min: 1, max: 500, value: config.daily_analysis_limit, disabled: !me.isFounder, style: 'max-width:160px' });
-    const brokerAll = h('input', { type: 'checkbox', checked: config.broker_access === 'all', disabled: !me.isFounder });
     const ann = h('input', { class: 'input', maxlength: 240, value: config.announcement || '', placeholder: 'Shown on every member dashboard. Leave empty for none.', disabled: !me.isFounder });
     const payNum = h('input', { class: 'input', type: 'tel', inputmode: 'tel', value: config.verification_pay_number || '', placeholder: '024 123 4567', disabled: !me.isFounder, style: 'max-width:260px' });
     const payName = h('input', { class: 'input', maxlength: 60, value: config.verification_pay_name || '', placeholder: 'Name on the mobile money account', disabled: !me.isFounder, style: 'max-width:340px' });
@@ -207,14 +274,13 @@ async function settings(el, me) {
       ['GHS', 'USD', 'EUR', 'GBP', 'NGN', 'KES', 'ZAR', 'XOF'].map((c) => h('option', { value: c, selected: c === (config.verification_currency || 'GHS') }, c)));
     const save = h('button', { class: 'btn btn-primary', disabled: !me.isFounder, onclick: async () => {
       try {
-        await api.put('/api/admin/config', { registrations_open: open.checked, daily_analysis_limit: Number(limit.value), announcement: ann.value, broker_access: brokerAll.checked ? 'all' : 'founder', verification_pay_number: payNum.value, verification_pay_name: payName.value, verification_price: Number(vprice.value), verification_currency: vcur.value });
+        await api.put('/api/admin/config', { registrations_open: open.checked, daily_analysis_limit: Number(limit.value), announcement: ann.value, verification_pay_number: payNum.value, verification_pay_name: payName.value, verification_price: Number(vprice.value), verification_currency: vcur.value });
         toast('Settings saved', 'ok');
       } catch (err) { toast(err.message, 'error'); }
     } }, 'Save settings');
     clear(el, h('section', { class: 'panel panel-pad', style: 'max-width:640px' },
       h('div', { class: 'form' },
         h('label', { class: 'switch' }, open, h('span', null, h('b', null, 'Allow new registrations'), h('br'), h('small', { class: 'muted' }, 'When off, only existing members can sign in.'))),
-        h('label', { class: 'switch' }, brokerAll, h('span', null, h('b', null, 'Members can connect their own MT5 account'), h('br'), h('small', { class: 'muted' }, 'Off: only you. Each connected account may cost on MetaApi beyond its free account.'))),
         h('label', { class: 'field' }, h('span', null, 'Analyses per member per 24 hours'), limit, h('small', null, 'Controls your AI costs. The founder account is unlimited.')),
         h('label', { class: 'field' }, h('span', null, 'Announcement'), ann),
         h('h3', { class: 'cc-set-title' }, 'Verification'),

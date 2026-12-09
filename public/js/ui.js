@@ -168,6 +168,7 @@ export const ACTIVITY_LABELS = {
   'auth.account_locked': 'Account temporarily locked after failed sign-ins',
   'auth.password_reset': 'Password reset',
   'auth.reset_requested': 'Password reset requested',
+  'auth.password_help_requested': 'Asked for password help',
   'account.password_changed': 'Password changed',
   'account.sessions_revoked': 'Signed out other devices',
   'profile.updated': 'Profile updated',

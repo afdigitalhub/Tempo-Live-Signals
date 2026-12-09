@@ -144,6 +144,10 @@ function register(router) {
         text: `Hello ${user.display_name},\n\nUse this link within ${RESET_MINUTES} minutes to set a new password:\n${link}\n\nIf you did not ask for this, ignore this email. Your password stays the same.`,
       });
       await audit(ctx, 'auth.reset_requested', { actorId: user.id, targetType: 'user', targetId: user.id });
+    } else if (user) {
+      // No email service: the request goes to the Command Centre, where the founder sends a secure link.
+      await db.query('INSERT INTO password_help_requests (user_id) VALUES ($1) ON CONFLICT DO NOTHING', [user.id]);
+      await audit(ctx, 'auth.password_help_requested', { actorId: user.id, targetType: 'user', targetId: user.id });
     }
     // Same answer whether or not the email exists.
     return { ok: true, emailConfigured };

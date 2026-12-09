@@ -151,3 +151,24 @@ test('the assistant answers members and checks its input', async () => {
   assert.equal((await member.post('/api/assistant', { messages: [{ role: 'user', text: 'a' }, { role: 'assistant', text: 'b' }] })).status, 400);
   assert.equal((await client(srv.base).post('/api/assistant', { messages: [{ role: 'user', text: 'hi' }] })).status, 401);
 });
+
+test('forgot password without email: the request reaches the Command Centre and the link works', async () => {
+  const visitor = client(srv.base);
+  const same = await visitor.post('/api/auth/forgot', { email: 'nobody@test.dev' });
+  const real = await visitor.post('/api/auth/forgot', { email: 'ama@test.dev' });
+  assert.deepEqual(same.data, real.data, 'the answer never reveals whether an account exists');
+  await visitor.post('/api/auth/forgot', { email: 'ama@test.dev' });
+  assert.equal((await member.get('/api/admin/password-help')).status, 403, 'members cannot see requests');
+  const list = (await founder.get('/api/admin/password-help')).data.requests;
+  assert.equal(list.length, 1, 'asking twice makes one request');
+  assert.equal(list[0].user.email, 'ama@test.dev');
+  assert.equal((await founder.get('/api/admin/overview')).data.counts.passwordHelp, 1);
+  const made = await founder.post(`/api/admin/password-help/${list[0].id}/link`);
+  assert.equal(made.status, 200);
+  assert.equal(made.data.email, 'ama@test.dev');
+  const token = made.data.link.split('#token=')[1];
+  assert.equal((await visitor.post('/api/auth/reset', { token, password: 'BrandNewPass2027' })).status, 200);
+  assert.equal((await client(srv.base).post('/api/auth/login', { email: 'ama@test.dev', password: 'BrandNewPass2027' })).status, 200, 'the new password works');
+  assert.equal((await founder.post(`/api/admin/password-help/${list[0].id}/link`)).status, 404, 'a request is handled once');
+  assert.equal((await founder.get('/api/admin/password-help')).data.requests.length, 0);
+});

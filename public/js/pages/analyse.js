@@ -375,8 +375,8 @@ async function showUpload(root, ctx) {
       zone.classList.add('off');
       offline.hidden = false;
       offline.textContent = ctx.user.isFounder
-        ? 'The analysis engine is not connected yet. Add the AI_API_KEY setting on Render to switch it on. Until then no analysis can run, and nothing is faked.'
-        : 'The analysis engine is being connected. Uploads open as soon as it is live. Nothing is faked in the meantime.';
+        ? 'Chart analysis is paused for a moment while TEMPOFX updates. Please try again shortly.'
+        : 'Chart analysis is starting up. Uploads open in a moment.';
     }
     quotaEl.textContent = q.limit === null ? 'Unlimited analyses' : `${q.remaining} of ${q.limit} left today`;
     if (q.remaining === 0) quotaEl.classList.add('empty');

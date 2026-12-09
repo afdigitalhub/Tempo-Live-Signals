@@ -40,6 +40,7 @@ function register(router) {
         (SELECT count(*) FROM users WHERE seen_at > now() - ${sessions.ONLINE_WINDOW_SQL})::int AS online_now,
         (SELECT count(*) FROM users WHERE is_verified AND role <> 'founder')::int AS verified,
         (SELECT count(*) FROM verification_requests WHERE status = 'pending')::int AS pending_verifications,
+        (SELECT count(*) FROM password_help_requests WHERE handled_at IS NULL)::int AS password_help,
         (SELECT count(*) FROM analyses)::int AS analyses,
         (SELECT count(*) FROM analyses WHERE created_at > now() - interval '24 hours')::int AS analyses_24h,
         (SELECT count(*) FROM journal_trades)::int AS trades,
@@ -56,7 +57,7 @@ function register(router) {
         round(avg(duration_ms) FILTER (WHERE status = 'completed'))::int AS avg_ms
       FROM analyses WHERE created_at > now() - interval '7 days'`);
     return {
-      counts: { users: c.users, onlineNow: c.online_now, verified: c.verified, pendingVerifications: c.pending_verifications, newUsers7d: c.users_7d, suspended: c.suspended, active24h: c.active_24h, analyses: c.analyses, analyses24h: c.analyses_24h, journalTrades: c.trades },
+      counts: { users: c.users, onlineNow: c.online_now, verified: c.verified, pendingVerifications: c.pending_verifications, passwordHelp: c.password_help, newUsers7d: c.users_7d, suspended: c.suspended, active24h: c.active_24h, analyses: c.analyses, analyses24h: c.analyses_24h, journalTrades: c.trades },
       analysis7d: analysisHealth,
       health: {
         version: config.version,
@@ -149,6 +150,26 @@ function register(router) {
     });
     await audit(ctx, body.decision === 'approve' ? 'admin.user_verified' : 'admin.verification_declined', { targetType: 'user', targetId: result.user_id, details: { paymentRef: result.payment_ref } });
     return { ok: true };
+  });
+
+  // Password help: members who used "Forgot password" while no email service is connected.
+  router.get('/api/admin/password-help', staff, async () => {
+    const rows = await db.many(
+      `SELECT u.*, p.id AS request_id, p.created_at AS requested_at FROM password_help_requests p JOIN users u ON u.id = p.user_id
+        WHERE p.handled_at IS NULL ORDER BY p.created_at ASC LIMIT 100`);
+    return { requests: rows.map((r) => ({ id: r.request_id, createdAt: r.requested_at, user: adminUser(r) })) };
+  });
+
+  router.post('/api/admin/password-help/:id/link', staff, async (ctx) => {
+    if (!UUID_RE.test(ctx.params.id)) throw notFound('Request not found.');
+    const req = await db.one('SELECT p.id, p.user_id, u.email, u.display_name, u.role FROM password_help_requests p JOIN users u ON u.id = p.user_id WHERE p.id = $1 AND p.handled_at IS NULL', [ctx.params.id]);
+    if (!req) throw notFound('This request was already handled.');
+    if (req.role === 'founder' && ctx.user.role !== 'founder') throw forbidden('Only the founder can reset the founder account.');
+    if (req.role === 'admin' && ctx.user.role !== 'founder') throw forbidden('Only the founder can do this for an admin.');
+    const link = await createResetToken(req.user_id, ctx.user.id);
+    await db.query('UPDATE password_help_requests SET handled_at = now(), handled_by = $2 WHERE id = $1', [req.id, ctx.user.id]);
+    await audit(ctx, 'admin.reset_link_created', { targetType: 'user', targetId: req.user_id, details: { email: req.email, via: 'password_help' } });
+    return { link, email: req.email, displayName: req.display_name, minutes: 60 };
   });
 
   router.post('/api/admin/users/:id/role', founderOnly, async (ctx) => {

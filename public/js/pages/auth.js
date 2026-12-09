@@ -145,7 +145,7 @@ function forgot(root) {
         msg.className = 'alert alert-ok';
         msg.textContent = r.emailConfigured
           ? 'If an account exists for this email, a reset link is on its way. It works for 60 minutes.'
-          : 'Email delivery is not switched on yet. Please contact the TEMPOFX founder, who can send you a secure reset link.';
+          : 'Request received. If an account exists for this email, the TEMPOFX team will email you a secure reset link shortly. It works once, for 60 minutes.';
       } catch (err) {
         msg.className = 'alert alert-error';
         msg.textContent = err.message;
