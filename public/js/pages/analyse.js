@@ -91,7 +91,7 @@ function reportView(a, { onRerun, onDelete, onOutcome }) {
       leaning ? h('div', { class: `r-pending ${leaning}` }, `Pending ${leaning} setup`) : null),
     leaning
       ? h('div', { class: `r-conf ${leaning}` }, h('b', null, pct(setupScore)), h('span', null, `${leaning} setup strength`))
-      : h('div', { class: `r-conf ${d}` }, h('b', null, pct(r.confidence.score)), h('span', null, 'AI confidence')));
+      : h('div', { class: `r-conf ${d}` }, h('b', null, pct(r.confidence.score)), h('span', null, d === 'WAIT' ? 'Confidence to wait' : 'AI confidence')));
 
   const summary = r.summary ? h('p', { class: 'r-summary' }, r.summary) : null;
 
@@ -111,14 +111,18 @@ function reportView(a, { onRerun, onDelete, onOutcome }) {
       levelCell('Take Profit 2', s ? s.takeProfit2 : null, p, 'pos'),
       h('div', { class: 'lvl' }, h('span', null, 'Risk / Reward'), h('b', null, rrText(rr.tp1)))));
 
-  const whyTitle = `WHY ${d}?`;
-  const why = r.reasonsFor.length ? h('div', { class: `r-why ${d}` }, h('h3', null, whyTitle), bullets(r.reasonsFor)) : null;
-
-  const downgrade = r.downgradedToWait
-    ? h('div', { class: 'alert alert-info r-downgrade' },
-        h('b', null, `The first read leaned ${r.aiDecision}, but our safety checks changed it to WAIT.`),
-        bullets(r.downgradeReasons))
+  // A WAIT that our safety checks made from a BUY or SELL: the reasons to wait are the checks it failed,
+  // and the chart's lean is shown separately, so "WHY WAIT?" never lists reasons for the other side.
+  const blocked = r.downgradedToWait && r.downgradeReasons && r.downgradeReasons.length;
+  const whyItems = blocked ? [...r.downgradeReasons, ...r.reasonsAgainst.slice(0, 2)] : r.reasonsFor;
+  const why = whyItems.length ? h('div', { class: `r-why ${d}` },
+    h('h3', null, `WHY ${d}?`),
+    blocked ? h('p', { class: 'r-why-lead' }, `The chart leans ${r.aiDecision}, but it does not pass the TEMPOFX safety checks yet:`) : null,
+    bullets(whyItems)) : null;
+  const lean = blocked && r.reasonsFor.length
+    ? h('div', { class: `r-why lean ${r.aiDecision}` }, h('h3', null, `What favours ${r.aiDecision}`), bullets(r.reasonsFor))
     : null;
+  const downgrade = null;
 
   const engines = Array.isArray(r.engines) && r.engines.length
     ? h('div', { class: 'r-engines' },
@@ -130,7 +134,7 @@ function reportView(a, { onRerun, onDelete, onOutcome }) {
   const complete = s && [s.entryLow, s.entryHigh, s.stopLoss].every((v) => v !== null && v !== undefined);
   const plan = side && complete ? riskPanel({ report: r, side }) : null;
 
-  const card = h('article', { class: `report ${d}` }, head, summary, levels, plan, why, engines,
+  const card = h('article', { class: `report ${d}` }, head, summary, levels, plan, why, lean, engines,
     d === 'WAIT' && !leaning && r.waitTrigger ? h('div', { class: 'r-trigger' }, h('b', null, 'What would change this: '), r.waitTrigger) : null);
 
   const m = r.market;

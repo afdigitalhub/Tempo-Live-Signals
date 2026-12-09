@@ -147,3 +147,14 @@ test('dashboard statistics are calculated correctly', () => {
   assert.equal(computeStats([]).winRate, null);
   assert.equal(computeStats([t(50, 0)]).profitFactor, null);
 });
+
+test('instrument names from any broker or platform become one standard name', () => {
+  const { normalizeInstrument: n } = require('../server/analysis/validate');
+  const cases = {
+    XAUUSDm: 'XAUUSD', 'XAUUSD.pro': 'XAUUSD', GOLD: 'XAUUSD', EURUSDc: 'EURUSD', 'GBPJPY.raw': 'GBPJPY', EURUSD: 'EURUSD',
+    BTCUSDT: 'BTCUSD', 'BTCUSDm': 'BTCUSD', 'US30.cash': 'US30', USTEC: 'NAS100', 'NAS100m': 'NAS100', SPX500: 'US500',
+    DE40: 'GER40', XTIUSD: 'USOIL', 'USOILm': 'USOIL', 'Volatility 75 Index': 'Volatility 75 Index', 'Volatility 75 (1s) Index': 'Volatility 75 (1s) Index',
+    'Crash 500 Index': 'Crash 500 Index', unknown: null, '': null,
+  };
+  for (const [raw, want] of Object.entries(cases)) assert.equal(n(raw), want, raw);
+});

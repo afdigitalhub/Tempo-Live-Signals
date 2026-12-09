@@ -1006,3 +1006,6 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
   .ast-fab span { display: none; }
   .ast-fab svg { width: 24px; height: 24px; }
 }
+.r-why-lead { margin: -2px 0 10px; color: var(--ink-2); font-size: 15px; line-height: 1.5; }
+.r-why.lean { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--hair); }
+.r-why.lean h3 { color: var(--muted); }

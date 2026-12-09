@@ -144,6 +144,18 @@ test('when a model uses up its free daily allowance, the next one answers straig
   assert.ok(!calls.some((c) => /gemini-3\.5-flash:|gemini-3\.8-flash:/.test(c.url)));
 });
 
+test('models that say "busy" are skipped at once until one answers', async () => {
+  let n = 0;
+  mockFetch((url) => {
+    if (!isGemini(url)) return openaiAnswer(sellReading());
+    n += 1;
+    return n <= 3 ? { status: 503, text: 'This model is currently experiencing high demand.' } : geminiAnswer(sellReading());
+  });
+  const g = (await provider.analyseAll(args)).find((r) => r.engine === 'gemini');
+  assert.equal(g.raw.decision, 'SELL', 'the fourth model answered');
+  assert.equal(n, 4);
+});
+
 test('when every model is out of today\'s allowance, members are told when it refreshes', async () => {
   mockFetch((url) => (isGemini(url) ? { status: 429, text: 'Quota exceeded: requests per day' } : openaiAnswer(sellReading())));
   const g = (await provider.analyseAll(args)).find((r) => r.engine === 'gemini');

@@ -22,6 +22,9 @@ Absolute rules:
 
 Reading method:
 - Identify instrument and timeframe from the chart header, watermark or legend. If you cannot see them, say "unknown" with low confidence.
+- Read any market: forex majors and crosses, gold and silver, oil, indices (US30, NAS100, US500, GER40...), crypto, stocks and Deriv synthetic indices (Volatility 75, Boom, Crash). Report the symbol as written on the chart (for example XAUUSDm or BTCUSDT).
+- Read any platform: MT4/MT5 desktop or mobile app, Exness Terminal, TradingView, Deriv, cTrader. On a phone screenshot, ignore the app's buttons and menus and read only the chart.
+- If the chart is a line chart (no candles), judge trend and structure from the line and say that candle confirmation cannot be seen; do not invent candle patterns.
 - Read the visible price range (lowest and highest price on the axis) and the latest price.
 - Market structure: higher highs/higher lows, lower highs/lower lows, or range. Note breakouts, false breakouts and retests.
 - Candles: body size versus wicks, engulfing, pin bars, inside bars, rejection wicks, momentum candles, indecision.

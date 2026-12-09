@@ -31,14 +31,38 @@ const CHECK_LABELS = {
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
+// Brokers and platforms name the same market many ways (XAUUSDm, GOLD, US30.cash, BTCUSDT, DE40...).
+// Everything is turned into one standard name.
+const INSTRUMENT_ALIASES = {
+  GOLD: 'XAUUSD', XAU: 'XAUUSD', XAUUSDT: 'XAUUSD', SILVER: 'XAGUSD', XAG: 'XAGUSD',
+  BITCOIN: 'BTCUSD', BTC: 'BTCUSD', BTCUSDT: 'BTCUSD', XBTUSD: 'BTCUSD', ETHEREUM: 'ETHUSD', ETH: 'ETHUSD', ETHUSDT: 'ETHUSD',
+  SOLUSDT: 'SOLUSD', XRPUSDT: 'XRPUSD', BNBUSDT: 'BNBUSD',
+  US30: 'US30', DJ30: 'US30', DJI: 'US30', DOW: 'US30', DOWJONES: 'US30', WALLSTREET: 'US30', WS30: 'US30', USA30: 'US30',
+  NAS100: 'NAS100', USTEC: 'NAS100', NDX: 'NAS100', NASDAQ: 'NAS100', US100: 'NAS100', USTECH: 'NAS100', NQ: 'NAS100',
+  US500: 'US500', SPX500: 'US500', SP500: 'US500', SPX: 'US500', USA500: 'US500', ES: 'US500',
+  GER40: 'GER40', DE40: 'GER40', DAX: 'GER40', GER30: 'GER40', DE30: 'GER40', UK100: 'UK100', FTSE: 'UK100', JP225: 'JP225', NIKKEI: 'JP225',
+  USOIL: 'USOIL', WTI: 'USOIL', XTIUSD: 'USOIL', CRUDE: 'USOIL', UKOIL: 'UKOIL', BRENT: 'UKOIL', XBRUSD: 'UKOIL', XNGUSD: 'NATGAS', NATGAS: 'NATGAS',
+};
+const SUFFIX = /(M|C|Z|PRO|ECN|RAW|CASH|SPOT|STD|MICRO|MINI|PLUS|I|X|R)$/;
+
 function normalizeInstrument(raw) {
   if (typeof raw !== 'string') return null;
+  // Deriv synthetic indices keep their readable name.
+  const syn = raw.match(/(volatility|crash|boom|jump|step)\s*(index)?\s*(\d+)?\s*(\(1s\))?/i);
+  if (syn) return `${syn[1][0].toUpperCase()}${syn[1].slice(1).toLowerCase()}${syn[3] ? ` ${syn[3]}` : ''}${syn[4] ? ' (1s)' : ''} Index`;
   let s = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!s || s === 'UNKNOWN') return null;
-  const aliases = { GOLD: 'XAUUSD', SILVER: 'XAGUSD', BITCOIN: 'BTCUSD', US30: 'US30', NAS100: 'NAS100', USTEC: 'NAS100' };
-  if (aliases[s]) return aliases[s];
-  const broker = s.match(/^([A-Z]{6})(M|C|Z|PRO|ECN|RAW)$/); // e.g. Exness EURUSDm
-  if (broker) s = broker[1];
+  if (INSTRUMENT_ALIASES[s]) return INSTRUMENT_ALIASES[s];
+  // Broker suffix: EURUSDm, XAUUSD.pro, US30.cash, GBPUSDc ...
+  for (let i = 0; i < 2; i++) {
+    const m = s.match(SUFFIX);
+    if (!m) break;
+    const base = s.slice(0, -m[1].length);
+    if (INSTRUMENT_ALIASES[base]) return INSTRUMENT_ALIASES[base];
+    if (/^[A-Z]{6}$/.test(base)) { s = base; break; }
+    if (base.length < 3) break;
+    s = base;
+  }
   return s.length >= 3 && s.length <= 12 ? s : null;
 }
 

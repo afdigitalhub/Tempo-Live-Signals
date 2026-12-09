@@ -36,7 +36,9 @@ async function post(url, headers, body, timeoutMs) {
   try {
     return await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
   } catch {
-    throw new AnalysisError('The analysis service did not respond in time. Please try again.', { retryable: true });
+    const e = new AnalysisError('The analysis service did not respond in time. Please try again.', { retryable: true });
+    e.timeout = true;
+    throw e;
   }
 }
 
@@ -68,8 +70,38 @@ const geminiState = { format: 0, thinking: true };
 
 // Google models tried in order of preference. The brain checks them regularly and uses the fastest
 // one that is answering, so a slow or busy model never blocks analyses.
-const GEMINI_CANDIDATES = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'];
-const modelHealth = new Map(); // model -> { ok, ms, at }
+const GEMINI_CANDIDATES = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+const modelHealth = new Map(); // model -> { ok, answerMs, at, failedAt, exhaustedUntil, missing }
+
+// Which models are used up for today or unavailable is kept in the database, so a restart (or the free
+// server waking from sleep) does not forget it and waste a member's upload on a model that cannot answer.
+let saveTimer = null;
+function saveModelHealth() {
+  if (config.isTest || saveTimer) return;
+  saveTimer = setTimeout(async () => {
+    saveTimer = null;
+    const keep = {};
+    for (const [m, hl] of modelHealth) {
+      if (hl.missing || (hl.exhaustedUntil && hl.exhaustedUntil > Date.now()) || hl.answerMs) {
+        keep[m] = { missing: hl.missing || undefined, exhaustedUntil: hl.exhaustedUntil || undefined, answerMs: hl.answerMs || undefined };
+      }
+    }
+    try {
+      await require('../db').query(
+        "INSERT INTO app_config (key, value) VALUES ('ai_model_health', $1::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+        [JSON.stringify(keep)]);
+    } catch { /* best effort */ }
+  }, 1000);
+  if (saveTimer.unref) saveTimer.unref();
+}
+async function loadModelHealth() {
+  try {
+    const row = await require('../db').one("SELECT value FROM app_config WHERE key = 'ai_model_health'");
+    if (row && row.value && typeof row.value === 'object') {
+      for (const [m, hl] of Object.entries(row.value)) modelHealth.set(m, { ...hl });
+    }
+  } catch { /* first start or no table yet */ }
+}
 
 // Google resets free daily allowances at midnight Pacific time.
 function nextQuotaReset(now = Date.now()) {
@@ -109,10 +141,12 @@ function noteModelError(model, err) {
   if (err && err.quota) modelHealth.set(model, { ...hl, exhaustedUntil: nextQuotaReset(), reason: 'Free daily limit reached' });
   else if (err && /model name/.test(err.message)) modelHealth.set(model, { ...hl, missing: true, reason: 'Not available to this key' });
   else modelHealth.set(model, { ...hl, failedAt: Date.now(), reason: err ? err.message : 'failed' });
+  saveModelHealth();
 }
 function noteModelSuccess(model, ms) {
   const hl = modelHealth.get(model) || {};
   modelHealth.set(model, { ...hl, ok: true, answerMs: hl.answerMs ? Math.round(hl.answerMs * 0.6 + ms * 0.4) : ms, failedAt: null, exhaustedUntil: null, at: Date.now() });
+  saveModelHealth();
 }
 
 async function pingGemini(engine, model, timeoutMs = 15_000) {
@@ -124,7 +158,7 @@ async function pingGemini(engine, model, timeoutMs = 15_000) {
     const text = res.ok ? '' : await res.text().catch(() => '');
     const hl = modelHealth.get(model) || {};
     if (res.status === 404) modelHealth.set(model, { ...hl, missing: true, reason: 'Not available to this key' });
-    else if (res.ok) modelHealth.set(model, { ...hl, ok: true, missing: false, at: Date.now() });
+    else if (res.ok) modelHealth.set(model, { ...hl, ok: true, at: Date.now() });
     return { model, ok: res.ok, ms: Date.now() - started, status: res.status, text };
   } catch {
     return { model, ok: false, ms: Date.now() - started, reason: 'timeout' };
@@ -197,7 +231,10 @@ async function withGeminiModels(engine, run, { preferLight = false } = {}) {
       if (!(err instanceof AnalysisError)) throw err;
       noteModelError(model, err);
       if (err.quota || /model name/.test(err.message)) continue;
-      if (err.retryable && slowTries < 1) { slowTries += 1; continue; }
+      // A model that says "busy" answers in a second or two, so the next one is tried at once.
+      // A model that hangs until the time limit is allowed once, so a member never waits more than about a minute.
+      if (err.retryable && !err.timeout) continue;
+      if (err.timeout && slowTries < 1) { slowTries += 1; continue; }
       throw err;
     }
   }
@@ -450,7 +487,7 @@ async function probe() {
 let healthTimer = null;
 function startHealthChecks(onResult) {
   if (healthTimer || !config.ai.engines.length || config.isTest) return;
-  const run = () => probe().then(onResult).catch(() => {});
+  const run = () => loadModelHealth().then(probe).then(onResult).catch(() => {});
   healthTimer = setInterval(run, 30 * 60 * 1000);
   healthTimer.unref();
   return run();
