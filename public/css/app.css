@@ -472,7 +472,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .r-conf b { display: block; font-size: clamp(38px, 7vw, 50px); font-weight: 800; letter-spacing: -0.04em; line-height: 1; }
 .r-conf span { color: var(--muted); font-size: 13px; }
 .r-conf.BUY b { color: var(--buy); } .r-conf.SELL b { color: var(--sell); } .r-conf.WAIT b { color: var(--wait); }
-.r-summary { font-size: 18px; line-height: 1.5; margin: 18px 0 4px; color: #eef2f9; }
+.r-summary { font-size: 18px; line-height: 1.5; margin: 18px 0 4px; color: var(--text); }
 .r-levels-wrap { border-top: 1px solid var(--hair); margin-top: 16px; padding-top: 16px; }
 .r-cond { color: var(--wait); font-weight: 700; font-size: 13.5px; margin-bottom: 10px; }
 .r-levels { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 18px; }
@@ -917,6 +917,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 [data-theme="light"] .alert-ok, [data-theme="light"] .live-pill { color: #047857; }
 [data-theme="light"] .alert-ok { background: #ecfdf5; }
 [data-theme="light"] .alert-info { color: #1e3a8a; background: #eff5ff; }
+[data-theme="light"] .announcement { color: #1e3a8a; }
 [data-theme="light"] .avatar { background: linear-gradient(135deg, #dbe7ff, #c7d7f5); color: #1d3a7a; }
 [data-theme="light"] .chip.on, [data-theme="light"] .seg-btn.on { background: rgba(37, 99, 235, .1); }
 [data-theme="light"] .panel, [data-theme="light"] .report, [data-theme="light"] .sess-card, [data-theme="light"] .mk-tabs, [data-theme="light"] .calc-result, [data-theme="light"] .ac-fig { box-shadow: 0 1px 2px rgba(11, 20, 36, .04), 0 8px 24px -16px rgba(11, 20, 36, .18); }

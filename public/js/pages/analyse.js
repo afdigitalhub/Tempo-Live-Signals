@@ -93,8 +93,8 @@ function reportView(a, { onRerun, onDelete, onOutcome, user }) {
       h('div', { class: `r-decision ${d}` }, decisionIcon(d), d),
       leaning ? h('div', { class: `r-pending ${leaning}` }, `Pending ${leaning} setup`) : null),
     leaning
-      ? h('div', { class: `r-conf ${leaning}` }, h('b', null, pct(setupScore)), h('span', null, `${leaning} setup strength`))
-      : h('div', { class: `r-conf ${d}` }, h('b', null, pct(r.confidence.score)), h('span', null, d === 'WAIT' ? 'Confidence to wait' : 'AI confidence')));
+      ? h('div', { class: `r-conf ${leaning}` }, h('b', null, pct(setupScore)), h('span', null, 'AI confidence'))
+      : h('div', { class: `r-conf ${d}` }, h('b', null, pct(r.confidence.score)), h('span', null, 'AI confidence')));
 
   const summary = r.summary ? h('p', { class: 'r-summary' }, r.summary) : null;
 

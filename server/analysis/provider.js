@@ -79,7 +79,7 @@ const GEMINI_FORMATS = [
 ];
 const geminiState = { format: 0, thinking: true };
 // Most charts are read in 4 to 8 seconds; after this long a second model is started on the same chart and the first good answer wins.
-const HEDGE_MS = Number(process.env.AI_HEDGE_MS) || 4000;
+const HEDGE_MS = Number(process.env.AI_HEDGE_MS) || 3000;
 
 // Google models tried in order of preference. The brain checks them regularly and uses the fastest
 // one that is answering, so a slow or busy model never blocks analyses.
@@ -456,9 +456,15 @@ async function analyseAll(args, { timeoutMs = 35_000 } = {}) {
       if (finished) return;
       finished = true;
       if (timer) clearTimeout(timer);
+      console.log(JSON.stringify({ level: 'info', msg: 'chart answered', ms: Date.now() - t0, engines: results.map((r, i) => (r ? `${r.engine}:${r.error ? 'error' : r.ms}` : `${engines_[i].id}:late`)) }));
       resolve(results.map((r, i) => r || { engine: engines_[i].id, label: engines_[i].label, error: new AnalysisError('This engine was still reading when the others had answered.'), late: true }));
     };
     runs.forEach((p, i) => p.then((r) => {
+      if (finished) {
+        // Measured so the founder can see how far behind a slow engine was.
+        if (!config.isTest) console.log(JSON.stringify({ level: 'info', msg: 'late engine finished', engine: r.engine, ok: !r.error, ms: r.ms || Date.now() - t0 }));
+        return;
+      }
       results[i] = r;
       if (results.every(Boolean)) return finish();
       if (!r.error && !timer) {

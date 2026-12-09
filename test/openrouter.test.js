@@ -19,7 +19,7 @@ const { sellReading } = require('./fixtures');
 test('OpenRouter becomes the GPT engine and is asked for GPT-5 mini with quick thinking', async () => {
   const gpt = config.ai.engines.find((e) => e.provider === 'openai');
   assert.equal(gpt.via, 'openrouter');
-  assert.equal(gpt.model, 'openai/gpt-5-mini');
+  assert.equal(gpt.model, 'openai/gpt-4.1-mini');
   assert.equal(config.ai.engines.length, 2);
   const seen = [];
   const real = global.fetch;
@@ -36,8 +36,8 @@ test('OpenRouter becomes the GPT engine and is asked for GPT-5 mini with quick t
     const o = seen.find((c) => c.url.includes('openrouter'));
     assert.equal(o.url, 'https://openrouter.ai/api/v1/chat/completions');
     assert.equal(o.headers.authorization, 'Bearer sk-or-v1-test-only');
-    assert.equal(o.body.model, 'openai/gpt-5-mini');
-    assert.deepEqual(o.body.reasoning, { effort: 'minimal' });
+    assert.equal(o.body.model, 'openai/gpt-4.1-mini');
+    assert.equal(o.body.reasoning, undefined, 'a fast model that does not need a thinking setting');
     assert.ok(!seen.some((c) => c.url.includes('api.openai.com')), 'the old key is not used');
   } finally {
     global.fetch = real;

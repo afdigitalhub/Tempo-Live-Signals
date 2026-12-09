@@ -80,7 +80,7 @@ const config = {
     for (const [provider, apiKey, model] of candidates) {
       if (provider === 'openrouter') {
         if (engines.some((e) => e.provider === 'openai')) continue;
-        const m = model && /^[a-z0-9-]+\/[\w.:-]+$/i.test(model) ? model : 'openai/gpt-5-mini';
+        const m = model && /^[a-z0-9-]+\/[\w.:-]+$/i.test(model) ? model : 'openai/gpt-4.1-mini'; // fast GPT with strong chart vision
         engines.push({ id: 'openai', provider: 'openai', label: labels.openai, apiKey, model: m, baseUrl: 'https://openrouter.ai/api/v1', via: 'openrouter' });
         continue;
       }
