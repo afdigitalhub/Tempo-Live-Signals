@@ -301,3 +301,19 @@ test('referrals: invited friends get 2 extra free analyses; the inviter gets 7 f
   assert.equal((await founder.get('/api/admin/referrals')).data.top[0].paid, 1);
   assert.equal((await ama.get('/api/admin/referrals')).status, 403);
 });
+
+test('the public pricing list works without an account', async () => {
+  const { resetDatabase: reset, startServer: start, client: cl } = require('./helpers');
+  reset();
+  const app = await start();
+  try {
+    const r = await cl(app.base).get('/api/public/plans');
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.data.plans.map((p) => p.id), ['free', 'pro', 'promax']);
+    assert.equal(r.data.plans.find((p) => p.id === 'pro').prices.month, 70);
+    assert.equal(r.data.currency, 'GHS');
+    assert.ok(r.data.verifyPrice > 0);
+  } finally {
+    await app.stop();
+  }
+});

@@ -94,6 +94,7 @@ window.addEventListener('popstate', () => render());
 async function loadPage(name) {
   const mods = {
     login: () => import('./pages/auth.js'),
+    legal: () => import('./pages/legal.js'),
     register: () => import('./pages/auth.js'),
     forgot: () => import('./pages/auth.js'),
     reset: () => import('./pages/auth.js'),
@@ -183,6 +184,18 @@ async function render() {
       state.user = null;
     }
     state.checked = true;
+  }
+
+  // Business pages (pricing, terms, privacy, refunds) are public for everyone.
+  const LEGAL = { '/pricing': 'pricing', '/terms': 'terms', '/privacy': 'privacy', '/refunds': 'refunds' };
+  if (LEGAL[path]) {
+    unmountAssistant();
+    const mod = await loadPage('legal');
+    if (renderId !== state.renderId) return;
+    clear(root);
+    window.scrollTo(0, 0);
+    state.cleanup = (await mod.render(root, { page: LEGAL[path], navigate })) || null;
+    return;
   }
 
   // About is readable by anyone; signed-in members see it inside the app.

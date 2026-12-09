@@ -78,6 +78,14 @@ async function catalogue() {
 }
 
 function register(router) {
+  // Public price list (website pricing page): no account needed.
+  router.get('/api/public/plans', async () => ({
+    plans: await catalogue(),
+    periods: Object.keys(plans.PERIODS).map((id) => ({ id, label: plans.PERIOD_LABELS[id], days: plans.PERIODS[id] })),
+    currency: plans.CURRENCY,
+    verifyPrice: Number((await db.one("SELECT value FROM app_config WHERE key = 'verification_price'"))?.value ?? 120),
+  }));
+
   router.get('/api/plans', requireUser, async (ctx) => {
     const current = plans.planOf(ctx.user);
     const last = await db.many('SELECT * FROM payments WHERE user_id = $1 ORDER BY created_at DESC LIMIT 5', [ctx.user.id]);

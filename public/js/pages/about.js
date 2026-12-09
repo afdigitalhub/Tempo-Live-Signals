@@ -1,5 +1,6 @@
 // About TEMPOFX: the founder, the story and the mission. Public, so people can read it before signing up.
 import { api } from '../api.js';
+import { footer as legalFooter } from './legal.js';
 import { h, clear, icon, verifiedBadge, founderBadge, loading, errorBlock } from '../ui.js';
 
 const VALUES = [
@@ -62,9 +63,10 @@ export async function render(root, ctx) {
     h('header', { class: 'ab-top' },
       h('a', { class: 'brand', href: '/login', 'data-link': true }, h('img', { src: '/icons/mark.svg', alt: '' }), h('span', { class: 'brand-name' }, h('b', null, 'TEMPOFX'), h('small', null, 'Live signals'))),
       h('span', { class: 'spacer' }),
+      h('a', { class: 'btn btn-ghost btn-sm', href: '/pricing', 'data-link': true }, 'Pricing'),
       h('a', { class: 'btn btn-ghost btn-sm', href: '/login', 'data-link': true }, 'Sign in'),
       h('a', { class: 'btn btn-primary btn-sm', href: '/register', 'data-link': true }, 'Create account')),
-    h('main', { class: 'ab-main' }, page)));
+    h('main', { class: 'ab-main' }, page, legalFooter())));
   document.title = `About ${a.name}, founder of TEMPOFX | TEMPOFX LIVE SIGNALS`;
   return undefined;
 }
