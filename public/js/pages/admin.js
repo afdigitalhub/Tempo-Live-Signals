@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { h, clear, icon, verifiedBadge, founderBadge, presenceAvatar, toast, timeAgo, dateTime, loading, errorBlock } from '../ui.js';
+import { h, clear, icon, verifiedBadge, founderBadge, presenceAvatar, activityLabel, toast, timeAgo, dateTime, loading, errorBlock } from '../ui.js';
 
 function dot(ok) {
   return h('span', { class: `dot ${ok ? 'ok' : 'off'}` });
@@ -184,7 +184,7 @@ async function auditLog(el) {
       h('thead', null, h('tr', null, h('th', null, 'When'), h('th', null, 'Action'), h('th', null, 'By'), h('th', { class: 'hide-sm' }, 'IP address'))),
       h('tbody', null, r.entries.map((e) => h('tr', null,
         h('td', { class: 'muted' }, dateTime(e.at)),
-        h('td', null, e.action),
+        h('td', null, activityLabel(e.action)),
         h('td', null, e.actorName || e.actorEmail || 'System'),
         h('td', { class: 'hide-sm muted' }, e.ip || ''))))))));
   } catch (err) {

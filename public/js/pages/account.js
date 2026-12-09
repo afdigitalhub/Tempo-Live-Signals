@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { installButton, isInstalled } from '../app.js';
 import { getTheme, setTheme } from '../theme.js';
-import { h, clear, icon, avatar, verifiedBadge, founderBadge, field, showFieldErrors, toast, timeAgo, loading, errorBlock, ACTIVITY_LABELS } from '../ui.js';
+import { h, clear, icon, avatar, verifiedBadge, founderBadge, field, showFieldErrors, toast, timeAgo, loading, errorBlock, ACTIVITY_LABELS, activityLabel } from '../ui.js';
 
 const LEVELS = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced', professional: 'Professional' };
 
@@ -161,7 +161,7 @@ export async function render(root, ctx) {
 
   const act = h('section', { class: 'panel panel-pad' },
     h('div', { class: 'panel-head' }, h('h2', null, 'Recent account activity')),
-    h('div', { class: 'rows' }, activity.activity.map((a) => h('div', { class: 'row' }, h('span', { class: 'grow' }, ACTIVITY_LABELS[a.action] || a.action), h('span', { class: 'meta' }, timeAgo(a.at))))));
+    h('div', { class: 'rows' }, activity.activity.map((a) => h('div', { class: 'row' }, h('span', { class: 'grow' }, activityLabel(a.action)), h('span', { class: 'meta' }, timeAgo(a.at))))));
 
   // Blue check, done inside TEMPOFX: pay, submit the payment reference, the founder approves.
   let verifyCard = null;

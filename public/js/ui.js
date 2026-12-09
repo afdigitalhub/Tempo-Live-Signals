@@ -175,4 +175,27 @@ export const ACTIVITY_LABELS = {
   'analysis.started': 'Chart analysis started',
   'analysis.rerun': 'Chart analysis re-run',
   'analysis.deleted': 'Analysis deleted',
+  'auth.founder_recognised': 'Recognised as founder',
+  'account_sync.read': 'MT5 screenshot read',
+  'account_sync.confirmed': 'Account updated from MT5 screenshots',
+  'admin.config_updated': 'Settings updated',
+  'admin.reset_link_created': 'Password reset link created',
+  'admin.role_changed': 'Member role changed',
+  'admin.user_suspended': 'Member suspended',
+  'admin.user_reactivated': 'Member reactivated',
+  'admin.user_verified': 'Member verified',
+  'admin.user_unverified': 'Verification removed',
+  'admin.verification_declined': 'Verification request declined',
+  'broker.connected': 'Broker account connected',
+  'broker.disconnected': 'Broker account disconnected',
+  'journal.trade_added': 'Trade added to journal',
+  'journal.trade_updated': 'Journal trade updated',
+  'journal.trade_deleted': 'Journal trade deleted',
+  'profile.blocked_fields': 'Profile change refused',
 };
+// Any action without a label still reads as words, never as code.
+export function activityLabel(action) {
+  if (ACTIVITY_LABELS[action]) return ACTIVITY_LABELS[action];
+  const words = String(action).replace(/[._]/g, ' ').trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}

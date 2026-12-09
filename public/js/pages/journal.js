@@ -301,6 +301,4 @@ export async function render(root, ctx) {
     statsEl,
     h('section', { class: 'panel panel-pad' }, h('div', { class: 'panel-head' }, h('h2', null, 'Trades')), filterBar, listEl));
   refresh();
-  // Pick up newly imported Exness trades in the background.
-  api.post('/api/broker/sync').then((r) => { if (r && r.trades) refresh(); }).catch(() => {});
 }
