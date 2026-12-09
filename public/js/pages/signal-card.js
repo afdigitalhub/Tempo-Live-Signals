@@ -102,7 +102,7 @@ export async function drawSignalCard(a, user) {
   g.fillText(`${r.confidence.score}%`, W - 72, 414);
   g.fillStyle = C.muted;
   g.font = `600 28px ${FONT}`;
-  g.fillText('AI confidence', W - 72, 454);
+  g.fillText('Confidence', W - 72, 454);
   g.textAlign = 'left';
 
   // Levels panel.
