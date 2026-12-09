@@ -56,7 +56,7 @@ function commonError(engine, status, text) {
     return new AnalysisError(`${engine.label} rejected the server key. The founder needs to check it.`);
   }
   if (status === 404) return new AnalysisError(`${engine.label}: the model name is not available. The founder needs to check it.`);
-  if (/insufficient_quota|credit_balance_exhausted|billing_hard_limit|credit balance is too low/i.test(text)) {
+  if (status === 402 || /insufficient_quota|credit_balance_exhausted|billing_hard_limit|credit balance is too low|insufficient credits/i.test(text)) {
     const e = new AnalysisError(`${engine.label} has no credit left. The founder needs to top it up.`);
     e.noCredit = true;
     return e;
@@ -320,12 +320,21 @@ async function withGeminiModels(engine, run, { preferLight = false, hedgeMs = 0 
 
 // ---------- OpenAI (ChatGPT) ----------
 // GPT-5 models think before answering; "low" keeps answers fast and cheap. Older models get no extra field.
-const oaExtra = (model) => (/^(gpt-5|o\d)/.test(String(model)) ? { reasoning_effort: 'low' } : {});
+const oaExtra = (engine) => {
+  const m = String(engine.model).replace(/^openai\//, '');
+  if (!/^(gpt-5|o\d)/.test(m)) return {};
+  return engine.via === 'openrouter' ? { reasoning: { effort: 'low' } } : { reasoning_effort: 'low' };
+};
+const oaUrl = (engine) => `${engine.baseUrl || 'https://api.openai.com/v1'}/chat/completions`;
+const oaHeaders = (engine) => ({
+  authorization: `Bearer ${engine.apiKey}`, 'content-type': 'application/json',
+  ...(engine.via === 'openrouter' ? { 'http-referer': config.appUrl || 'https://tempo-live-signals.onrender.com', 'x-title': 'TEMPOFX LIVE SIGNALS' } : {}),
+});
 
 async function openaiAnalyse(engine, { image, mime, hints }, timeoutMs) {
-  const res = await post('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${engine.apiKey}`, 'content-type': 'application/json' }, {
+  const res = await post(oaUrl(engine), oaHeaders(engine), {
     model: engine.model,
-    ...oaExtra(engine.model),
+    ...oaExtra(engine),
     response_format: { type: 'json_object' },
     messages: [
       { role: 'system', content: `${SYSTEM_PROMPT}\n\n${JSON_INSTRUCTION} It must follow this JSON Schema exactly:\n${JSON.stringify(SCHEMA)}` },
@@ -467,9 +476,9 @@ async function extractStructured({ image, mime, system, schema, text }, { timeou
         return await withGeminiModels(engine, async (model, cancel) => ({ raw: await geminiRequest(engine, parts, timeoutMs, model, task, cancel), model }), { hedgeMs: HEDGE_MS });
       }
       if (engine.provider === 'openai') {
-        const res = await post('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${engine.apiKey}`, 'content-type': 'application/json' }, {
+        const res = await post(oaUrl(engine), oaHeaders(engine), {
           model: engine.model,
-          ...oaExtra(engine.model),
+          ...oaExtra(engine),
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: `${system}\n\n${JSON_INSTRUCTION} It must follow this JSON Schema exactly:\n${JSON.stringify(schema)}` },
@@ -538,9 +547,9 @@ async function chatText({ system, messages }, { timeoutMs = 25_000 } = {}) {
         }, { preferLight: true });
       }
       if (engine.provider === 'openai') {
-        const res = await post('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${engine.apiKey}`, 'content-type': 'application/json' }, {
+        const res = await post(oaUrl(engine), oaHeaders(engine), {
           model: engine.model,
-          ...oaExtra(engine.model),
+          ...oaExtra(engine),
           messages: [{ role: 'system', content: system }, ...messages.map((m) => ({ role: m.role, content: m.text }))],
         }, timeoutMs);
         if (!res.ok) throw commonError(engine, res.status, await res.text().catch(() => ''));

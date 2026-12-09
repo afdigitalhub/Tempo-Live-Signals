@@ -57,7 +57,7 @@ const config = {
   },
   ai: (() => {
     // Every AI engine with a key becomes part of the analysis brain. Keys are recognised by their prefix:
-    // Google "AIza…"/"AQ.…", OpenAI "sk-…", Anthropic "sk-ant-…".
+    // Google "AIza…"/"AQ.…", OpenAI "sk-…", OpenRouter "sk-or-…", Anthropic "sk-ant-…".
     const detect = (key) => (key.startsWith('AIza') || key.startsWith('AQ.') ? 'gemini' : key.startsWith('sk-ant-') ? 'anthropic' : key.startsWith('sk-') ? 'openai' : '');
     const defaults = { gemini: 'gemini-3.5-flash', openai: 'gpt-5-mini', anthropic: 'claude-sonnet-5-5' };
     const labels = { gemini: 'Google Gemini', openai: 'OpenAI ChatGPT', anthropic: 'Anthropic Claude' };
@@ -73,9 +73,19 @@ const config = {
       ['openai', clean(process.env.OPENAI_API_KEY), clean(process.env.OPENAI_MODEL)],
       ['anthropic', clean(process.env.ANTHROPIC_API_KEY), clean(process.env.ANTHROPIC_MODEL)],
     ];
+    // OpenRouter ("sk-or-…") sells the same GPT models and accepts more cards; it is used as the GPT engine.
+    const openrouterKey = clean(process.env.OPENROUTER_API_KEY) || (clean(process.env.OPENAI_API_KEY).startsWith('sk-or-') ? clean(process.env.OPENAI_API_KEY) : '');
+    if (openrouterKey) candidates.splice(candidates.findIndex((c) => c[0] === 'openai'), 0, ['openrouter', openrouterKey, clean(process.env.OPENROUTER_MODEL)]);
     const engines = [];
     for (const [provider, apiKey, model] of candidates) {
+      if (provider === 'openrouter') {
+        if (engines.some((e) => e.provider === 'openai')) continue;
+        const m = model && /^[a-z0-9-]+\/[\w.:-]+$/i.test(model) ? model : 'openai/gpt-5-mini';
+        engines.push({ id: 'openai', provider: 'openai', label: labels.openai, apiKey, model: m, baseUrl: 'https://openrouter.ai/api/v1', via: 'openrouter' });
+        continue;
+      }
       if (!apiKey || !labels[provider] || engines.some((e) => e.provider === provider)) continue;
+      if (provider === 'openai' && apiKey.startsWith('sk-or-')) continue;
       engines.push({ id: provider, provider, label: labels[provider], apiKey, model: modelFor(provider, model) });
     }
     return {
