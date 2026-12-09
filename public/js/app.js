@@ -243,7 +243,8 @@ async function render() {
         h('span', { class: 'status-slot' }, servicePill()),
         !state.user.unlimited && state.user.plan === 'free' && route.nav !== 'plans'
           ? h('a', { class: 'top-upgrade', href: '/plans', 'data-link': true }, icon('crown'), 'Upgrade')
-          : planBadge(state.user) ? h('a', { class: 'top-plan', href: '/plans', 'data-link': true }, planBadge(state.user)) : null,
+          : planBadge(state.user) ? h('a', { class: 'top-plan', href: '/plans', 'data-link': true }, planBadge(state.user))
+            : state.user.unlimited && route.nav !== 'plans' ? h('a', { class: 'top-upgrade', href: '/plans', 'data-link': true }, icon('crown'), 'Plans') : null,
         themeButton(),
         state.user.isAdmin ? h('a', { class: `top-cc ${route.nav === 'admin' ? 'active' : ''}`, href: '/admin', 'data-link': true, 'aria-label': 'Command centre' }, icon('shield')) : null,
         h('a', { class: `top-me ${route.nav === 'account' ? 'active' : ''}`, href: '/account', 'data-link': true, 'aria-label': 'Your account' }, avatar(state.user, 'sm'))),
