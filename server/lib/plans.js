@@ -44,6 +44,7 @@ const PLANS = {
       '15 chart analyses every day',
       'Entry, stop loss, TP1, TP2, lot size and trade plan',
       'Signal performance report: your hit rate by pair, timeframe, session and confidence',
+      'Your own live chart: drawing tools, 6 chart types, indicators and pairs, saved to your account',
       'Full Academy, every module',
       'MT5 account dashboard from screenshots',
       'Assistant without a daily cap',
@@ -61,6 +62,7 @@ const PLANS = {
     features: [
       '40 chart analyses every day',
       'Everything in Pro',
+      'Multi-chart: one pair on 2 or 4 timeframes side by side',
       'Priority analysis: your charts go first when TEMPOFX is busy',
       'Share-ready signal cards with your name for WhatsApp, Telegram and Instagram',
       'Blue check on your name while your plan is active',

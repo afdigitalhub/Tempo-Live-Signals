@@ -2,21 +2,9 @@
 // Live prices and calendar data come from TradingView's free widgets (attribution kept visible).
 import { h, clear, icon } from '../ui.js';
 import { getTheme, onThemeChange } from '../theme.js';
+import { chartTerminal } from '../markets/terminal.js';
 import { INSTRUMENTS, bySymbol, pipValue, profitLoss, lotSize, margin, riskReward, SESSIONS, sessionStatus, forexClosed } from '../markets/calc.js';
 
-const SYMBOLS = [
-  { label: 'XAUUSD', tv: 'OANDA:XAUUSD' },
-  { label: 'EURUSD', tv: 'OANDA:EURUSD' },
-  { label: 'GBPUSD', tv: 'OANDA:GBPUSD' },
-  { label: 'USDJPY', tv: 'OANDA:USDJPY' },
-  { label: 'BTCUSD', tv: 'BITSTAMP:BTCUSD' },
-  { label: 'US30', tv: 'OANDA:US30USD' },
-  { label: 'NAS100', tv: 'OANDA:NAS100USD' },
-];
-const TIMEFRAMES = [
-  { label: 'M1', tv: '1' }, { label: 'M5', tv: '5' }, { label: 'M15', tv: '15' }, { label: 'M30', tv: '30' },
-  { label: 'H1', tv: '60' }, { label: 'H4', tv: '240' }, { label: 'D1', tv: 'D' },
-];
 const TABS = [
   { key: 'chart', label: 'Live chart', icon: 'chart' },
   { key: 'calendar', label: 'Calendar', icon: 'calendar' },
@@ -58,35 +46,6 @@ function tickerTape() {
   }, { href: 'https://www.tradingview.com/markets/', text: 'Live prices by TradingView' }));
   mount();
   return { el: holder, mount };
-}
-
-// ---- Live chart
-function chartTab(el) {
-  let symbol = load('tfx.chart.symbol', 'OANDA:XAUUSD');
-  let interval = load('tfx.chart.interval', '15');
-  const holder = h('div', { class: 'tv-holder' });
-  const symBar = h('div', { class: 'chips chart-chips', role: 'group', 'aria-label': 'Instrument' });
-  const tfBar = h('div', { class: 'chips chart-chips', role: 'group', 'aria-label': 'Timeframe' });
-  const status = h('p', { class: 'chart-status faint' });
-  const mount = () => {
-    status.textContent = 'Connecting to live prices';
-    const dark = getTheme() === 'dark';
-    clear(holder, tvWidget('embed-widget-advanced-chart.js', {
-      autosize: true, symbol, interval, timezone: userTz(), theme: getTheme(), style: '1', locale: 'en',
-      backgroundColor: dark ? '#0c1528' : '#ffffff', gridColor: dark ? 'rgba(34, 48, 74, 0.6)' : 'rgba(220, 226, 236, 0.8)',
-      allow_symbol_change: true, hide_side_toolbar: false, withdateranges: true, save_image: false, calendar: false,
-      studies: ['MASimple@tv-basicstudies', 'RSI@tv-basicstudies', 'ATR@tv-basicstudies'], support_host: 'https://www.tradingview.com',
-    }, { href: `https://www.tradingview.com/symbols/${symbol.replace(':', '-')}/`, text: 'Chart by TradingView' },
-    () => { status.textContent = 'Live prices from TradingView. Forex and gold use the OANDA feed; your broker\'s prices can differ slightly.'; },
-    () => { status.textContent = 'The live chart could not load. Check your internet connection and refresh.'; }));
-    symBar.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.v === symbol));
-    tfBar.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.v === interval));
-  };
-  SYMBOLS.forEach((s) => symBar.append(h('button', { class: 'chip', type: 'button', dataset: { v: s.tv }, onclick: () => { symbol = s.tv; save('tfx.chart.symbol', symbol); mount(); } }, s.label)));
-  TIMEFRAMES.forEach((t) => tfBar.append(h('button', { class: 'chip', type: 'button', dataset: { v: t.tv }, onclick: () => { interval = t.tv; save('tfx.chart.interval', interval); mount(); } }, t.label)));
-  clear(el, symBar, tfBar, holder, status);
-  mount();
-  return mount;
 }
 
 // ---- Economic calendar
@@ -280,7 +239,7 @@ export function render(root, ctx) {
     tape.el, tabs, body);
   let remount = null;
   let stop = null;
-  if (tab === 'chart') remount = chartTab(body);
+  if (tab === 'chart') { const t = chartTerminal(body, ctx); remount = t.remount; stop = t.stop; }
   else if (tab === 'calendar') remount = calendarTab(body);
   else if (tab === 'calculator') calculatorTab(body);
   else stop = sessionsTab(body);
