@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { h, field, showFieldErrors } from '../ui.js';
+import { h, clear, icon, field, showFieldErrors } from '../ui.js';
 
 function story() {
   const tape = document.createElement('span');
@@ -98,7 +98,18 @@ function register(root, { navigate, setUser }) {
   const alert = h('div', { class: 'alert alert-error', hidden: true, role: 'alert' });
   const closed = h('div', { class: 'alert alert-info', hidden: true });
   const btn = submitButton('Create account');
+  const invited = h('div', { class: 'invited', hidden: true });
   const form = h('form', { class: 'form', novalidate: true }, alert, closed, fields.displayName, fields.email, fields.password, btn);
+
+  // Invite links (/register?ref=CODE): remember the code even if the visitor looks around first.
+  let ref = new URLSearchParams(location.search).get('ref');
+  try { if (ref) sessionStorage.setItem('tfx.ref', ref); else ref = sessionStorage.getItem('tfx.ref'); } catch { /* storage unavailable */ }
+  if (ref && /^[A-Za-z0-9]{4,16}$/.test(ref)) {
+    api.get(`/api/public/invite/${encodeURIComponent(ref)}`).then((r) => {
+      clear(invited, h('span', { class: 'invited-icon' }, icon('users')), h('span', null, h('b', null, `${r.inviter} invited you to TEMPOFX.`), ` You get ${r.friendBonus} extra free analyses when you join.`));
+      invited.hidden = false;
+    }).catch(() => { ref = null; });
+  } else ref = null;
 
   api.get('/api/public/config').then((c) => {
     if (!c.registrationsOpen) {
@@ -113,7 +124,7 @@ function register(root, { navigate, setUser }) {
       alert.hidden = true;
       showFieldErrors(fields, null);
       try {
-        const body = { displayName: name.value, email: email.value, password: password.value };
+        const body = { displayName: name.value, email: email.value, password: password.value, ref: ref || undefined };
         const r = await api.post('/api/auth/register', body);
         setUser(r.user);
         navigate('/analyse', { replace: true });
@@ -127,6 +138,7 @@ function register(root, { navigate, setUser }) {
   root.append(frame([
     h('h2', null, 'Create your account'),
     h('p', { class: 'sub' }, 'Free to start. Your analyses and journal stay private.'),
+    invited,
     tour(),
     form,
     h('p', { class: 'auth-foot' }, 'Already have an account? ', h('a', { href: '/login', 'data-link': true }, 'Sign in')),

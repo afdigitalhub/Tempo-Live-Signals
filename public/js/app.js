@@ -24,6 +24,7 @@ const ROUTES = [
   { re: /^\/account$/, page: 'account', nav: 'account', title: 'Account' },
   { re: /^\/plans$/, page: 'plans', nav: 'plans', title: 'Plans' },
   { re: /^\/about$/, page: 'about', nav: 'about', title: 'About TEMPOFX' },
+  { re: /^\/invite$/, page: 'invite', nav: 'invite', title: 'Invite friends' },
   { re: /^\/community$/, page: 'community', nav: 'community', title: 'Community' },
   { re: /^\/community\/([0-9a-f-]{36})$/, page: 'community', nav: 'community', title: 'Community', params: ['id'] },
   { re: /^\/admin$/, page: 'admin', nav: 'admin', title: 'Command centre', admin: true },
@@ -104,6 +105,7 @@ async function loadPage(name) {
     account: () => import('./pages/account.js'),
     plans: () => import('./pages/plans.js'),
     about: () => import('./pages/about.js'),
+    invite: () => import('./pages/invite.js'),
     community: () => import('./pages/community.js'),
     admin: () => import('./pages/admin.js'),
   };
@@ -119,6 +121,7 @@ function sidebar(active) {
     h('nav', { class: 'nav-group', 'aria-label': 'Main' },
       NAV.map((n) => h('a', { class: `nav-link ${active === n.key ? 'active' : ''}`, href: n.path, 'data-link': true, 'aria-current': active === n.key ? 'page' : null }, icon(n.icon), n.label)),
       h('a', { class: `nav-link nav-plans ${active === 'plans' ? 'active' : ''}`, href: '/plans', 'data-link': true }, icon('crown'), u.unlimited || u.plan !== 'free' ? 'My plan' : 'Upgrade'),
+      h('a', { class: `nav-link ${active === 'invite' ? 'active' : ''}`, href: '/invite', 'data-link': true }, icon('heart'), 'Invite friends'),
       h('a', { class: `nav-link ${active === 'about' ? 'active' : ''}`, href: '/about', 'data-link': true }, icon('info'), 'About TEMPOFX')),
     u.isAdmin
       ? h('nav', { class: 'nav-group', 'aria-label': 'Founder' },

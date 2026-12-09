@@ -169,6 +169,10 @@ export async function render(root, ctx) {
       h('div', null, h('b', null, 'Instant'), h('p', null, 'Paystack confirms your payment and TEMPOFX turns your plan on by itself, usually within seconds.')),
       h('div', null, h('b', null, 'No auto-charge'), h('p', null, 'Plans end on their own. You only pay again if you choose to renew.')),
       h('div', null, h('b', null, 'From anywhere'), h('p', null, 'Prices are in Ghana cedis. Cards from any country work; your bank converts the amount for you.'))),
+    cur.unlimited ? null : h('a', { class: 'upgrade-card plan-invite', href: '/invite', 'data-link': true },
+      h('span', { class: 'upgrade-icon' }, icon('heart')),
+      h('div', { class: 'grow' }, h('b', null, 'Or earn Pro for free'), h('p', null, 'Invite friends. Every friend who upgrades adds 7 free days to your plan.')),
+      h('span', { class: 'btn btn-gold btn-sm' }, 'Get my link')),
     paid.length
       ? h('section', { class: 'panel panel-pad' },
           h('div', { class: 'panel-head' }, h('h2', null, 'Your payments')),

@@ -13,6 +13,7 @@ const { limiter } = require('../lib/security');
 const { audit, publicUser, getConfig } = require('../lib/common');
 const plans = require('../lib/plans');
 const paystack = require('../lib/paystack');
+const referrals = require('../lib/referrals');
 
 function publicPayment(p) {
   return {
@@ -42,6 +43,7 @@ async function settle(reference, tx) {
     } else {
       until = plans.extendUntil(user, pay.plan, pay.period);
       await client.query('UPDATE users SET plan = $2, plan_until = $3, updated_at = now() WHERE id = $1', [user.id, pay.plan, until]);
+      await referrals.rewardInviter(client, user, pay.reference);
     }
     const row = (await client.query(
       `UPDATE payments SET status = 'success', channel = $2, message = NULL, plan_until = $3, paid_at = COALESCE($4::timestamptz, now()), updated_at = now() WHERE id = $1 RETURNING *`,

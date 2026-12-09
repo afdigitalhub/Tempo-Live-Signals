@@ -1,5 +1,7 @@
 'use strict';
 
+const referrals = require('../lib/referrals');
+
 const crypto = require('crypto');
 const config = require('../config');
 const db = require('../db');
@@ -55,19 +57,22 @@ function register(router) {
     if (existing) throw bad('An account with this email already exists. Try signing in.', { fields: { email: 'Already registered.' } });
 
     const hash = await hashPassword(password);
+    // Invited by a member: remember who, and give the new member a small welcome bonus.
+    const code = referrals.cleanCode(body.ref);
+    const inviter = code && !isFounderEmail ? await db.one("SELECT id FROM users WHERE referral_code = $1 AND status = 'active'", [code]) : null;
     let user;
     try {
       user = await db.one(
-        `INSERT INTO users (email, password_hash, display_name, role, is_verified, last_login_at)
-         VALUES ($1, $2, $3, $4, $5, now()) RETURNING *`,
-        [email, hash, displayName, isFounderEmail ? 'founder' : 'user', isFounderEmail]
+        `INSERT INTO users (email, password_hash, display_name, role, is_verified, last_login_at, referred_by, bonus_analyses)
+         VALUES ($1, $2, $3, $4, $5, now(), $6, $7) RETURNING *`,
+        [email, hash, displayName, isFounderEmail ? 'founder' : 'user', isFounderEmail, inviter ? inviter.id : null, inviter ? referrals.FRIEND_BONUS : 0]
       );
     } catch (err) {
       if (err.code === '23505') throw bad('An account with this email already exists. Try signing in.', { fields: { email: 'Already registered.' } });
       throw err;
     }
     ctx.headers['Set-Cookie'] = await sessions.createSession(user.id, ctx.req, ctx.ip);
-    await audit(ctx, isFounderEmail ? 'auth.founder_registered' : 'auth.registered', { actorId: user.id, targetType: 'user', targetId: user.id });
+    await audit(ctx, isFounderEmail ? 'auth.founder_registered' : 'auth.registered', { actorId: user.id, targetType: 'user', targetId: user.id, details: inviter ? { invitedBy: inviter.id } : {} });
     ctx.status = 201;
     return { user: publicUser(user) };
   });

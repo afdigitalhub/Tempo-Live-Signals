@@ -352,10 +352,20 @@ async function money(el) {
     type: 'button', class: `chip ${k === status ? 'on' : ''}`,
     onclick: (e) => { status = k; chips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === e.currentTarget)); load(); },
   }, label)));
+  const refBox = h('div');
   clear(el, head, h('section', { class: 'panel panel-pad' },
     h('div', { class: 'panel-head' }, h('h2', null, 'Payments'), h('span', { class: 'muted' }, 'Paystack pays out to your MoMo the next working day')),
-    chips, list));
+    chips, list), refBox);
   load();
+  api.get('/api/admin/referrals').then((r) => {
+    clear(refBox, h('section', { class: 'panel panel-pad', style: 'margin-top:18px' },
+      h('div', { class: 'panel-head' }, h('h2', null, 'Top inviters'), h('span', { class: 'muted' }, `${r.totals.joined} joined through invites, ${r.totals.paid} upgraded`)),
+      r.top.length
+        ? h('div', { class: 'rows' }, r.top.map((t) => h('div', { class: 'row' },
+            h('span', { class: 'grow' }, h('span', { class: 'title' }, t.name), h('span', { class: 'meta' }, t.email)),
+            h('span', { class: 'meta' }, `${t.joined} joined`), h('b', null, `${t.paid} upgraded`))))
+        : h('p', { class: 'empty-inline' }, h('b', null, 'No invites yet'), 'Members find their link under Invite friends. Each friend who upgrades gives the inviter 7 free days.')));
+  }).catch(() => {});
 }
 
 async function auditLog(el) {

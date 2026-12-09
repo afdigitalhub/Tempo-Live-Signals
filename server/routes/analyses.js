@@ -92,13 +92,13 @@ async function quota(user) {
     [user.id, total]
   );
   if (p.unlimited) return { used: n, limit: null, remaining: null, per: 'day', plan: p.id, unlimited: true };
-  const limit = p.rules.analyses.limit;
+  const limit = p.rules.analyses.limit + (total ? Number(user.bonus_analyses) || 0 : 0);
   return { used: n, limit, remaining: Math.max(0, limit - n), per: p.rules.analyses.per, plan: p.id, unlimited: false };
 }
 
 function limitError(q) {
   if (q.per === 'total') {
-    return new HttpError(402, 'plan_limit', `You have used your ${q.limit} free analyses. Upgrade to Pro for 15 analyses every day.`, { upgrade: true, plan: q.plan });
+    return new HttpError(402, 'plan_limit', `You have used your ${q.limit} free analyses. Upgrade to Pro for 15 analyses every day, or invite friends to earn free Pro days.`, { upgrade: true, plan: q.plan });
   }
   const next = q.plan === 'pro' ? ' Pro Max gives you 40 a day.' : '';
   return new HttpError(429, 'daily_limit', `You have used all ${q.limit} analyses for the last 24 hours. Your limit refreshes gradually over the next day.${next}`, { upgrade: q.plan === 'pro', plan: q.plan });

@@ -261,3 +261,43 @@ test('the founder sets plan prices; bad prices are refused', async () => {
   assert.equal((await founder.put('/api/admin/config', { plan_prices: { pro: { week: 0, month: 90, quarter: 240 }, promax: { week: 50, month: 180, quarter: 450 } } })).status, 400);
   assert.equal((await ama.put('/api/admin/config', { plan_prices: {} })).status, 403);
 });
+
+test('referrals: invited friends get 2 extra free analyses; the inviter gets 7 free days once, when the friend first pays', async () => {
+  const inv = (await ama.get('/api/invite')).data;
+  assert.match(inv.code, /^AMATR[A-Z2-9]{4}$/);
+  assert.match(inv.link, new RegExp(`/register\\?ref=${inv.code}$`));
+  assert.equal((await client(srv.base).get(`/api/public/invite/${inv.code}`)).data.inviter, 'Ama');
+  assert.equal((await client(srv.base).get('/api/public/invite/NOPE1234')).status, 404);
+
+  const friend = client(srv.base);
+  const reg = await friend.post('/api/auth/register', { displayName: 'Yaw Friend', email: 'yaw@test.dev', password: PW, ref: inv.code.toLowerCase() });
+  assert.equal(reg.status, 201);
+  assert.equal((await friend.get('/api/analyses/quota')).data.limit, 5, '3 free + 2 bonus');
+  assert.equal((await ama.get('/api/invite')).data.stats.joined, 1);
+
+  const before = await me(ama);
+  const ref = await checkout(friend, 'pro', 'week');
+  paystack.tx[ref].status = 'success';
+  await friend.post('/api/plans/verify', { reference: ref });
+  const after = await me(ama);
+  assert.equal(after.plan, 'pro', 'a Free inviter gets Pro');
+  const days = (new Date(after.planUntil) - Math.max(Date.now(), before.planUntil ? new Date(before.planUntil).getTime() : 0)) / DAY;
+  assert.ok(days > 6.9 && days <= 7.01, `7 days added (got ${days})`);
+  const stats = (await ama.get('/api/invite')).data;
+  assert.deepEqual(stats.stats, { joined: 1, paid: 1, daysEarned: 7 });
+  assert.equal(stats.friends[0].status, 'paid');
+
+  // Renewing later never pays the inviter twice.
+  const ref2 = await checkout(friend, 'pro', 'week');
+  paystack.tx[ref2].status = 'success';
+  await friend.post('/api/plans/verify', { reference: ref2 });
+  assert.equal(new Date((await me(ama)).planUntil).getTime(), new Date(after.planUntil).getTime());
+
+  // A gift from the founder is not a payment and earns nothing.
+  const other = client(srv.base);
+  const oid = (await other.post('/api/auth/register', { displayName: 'Esi Gift', email: 'esi@test.dev', password: PW, ref: inv.code })).data.user.id;
+  await founder.post(`/api/admin/users/${oid}/plan`, { plan: 'pro', period: 'week' });
+  assert.equal((await ama.get('/api/invite')).data.stats.paid, 1);
+  assert.equal((await founder.get('/api/admin/referrals')).data.top[0].paid, 1);
+  assert.equal((await ama.get('/api/admin/referrals')).status, 403);
+});
