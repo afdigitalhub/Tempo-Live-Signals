@@ -180,6 +180,40 @@ async function members(el, me) {
   }
   loadHelp();
 
+  // Community reports: posts or replies members flagged. Remove them, or keep them if they are fine.
+  const reportsBox = h('div', { class: 'cc-requests' });
+  help.after(reportsBox);
+  const REASON = { scam: 'Scam or fake promise', spam: 'Spam', abuse: 'Rude or abusive', other: 'Something else' };
+  async function loadReports() {
+    try {
+      const { reports } = await api.get('/api/admin/community/reports');
+      if (!reports.length) return clear(reportsBox);
+      clear(reportsBox, h('section', { class: 'panel panel-pad cc-req-panel' },
+        h('div', { class: 'panel-head' }, h('h2', null, `Community reports (${reports.length})`), h('span', { class: 'muted' }, 'Remove anything that breaks the rules')),
+        h('div', { class: 'cc-list' }, reports.map((r) => h('article', { class: 'cc-member cc-req' },
+          h('span', { class: 'upgrade-icon' }, icon('flag')),
+          h('div', { class: 'cc-who' },
+            h('b', null, `${r.kind === 'post' ? 'Post' : 'Reply'} by ${r.authorName}`),
+            h('p', { class: 'cc-report-text' }, r.body.length > 220 ? `${r.body.slice(0, 220)}…` : r.body),
+            h('div', { class: 'cc-meta' }, h('span', null, `${r.reports} report${r.reports === 1 ? '' : 's'}: ${r.reasons.map((x) => REASON[x] || x).join(', ')}`), h('span', null, timeAgo(r.createdAt)))),
+          h('div', { class: 'cc-actions' },
+            h('a', { class: 'btn btn-ghost btn-sm', href: `/community/${r.threadId}`, 'data-link': true }, 'Open'),
+            h('button', { class: 'btn btn-danger btn-sm', type: 'button', onclick: async (e) => {
+              e.currentTarget.disabled = true;
+              try { await api.del(r.kind === 'post' ? `/api/community/posts/${r.id}` : `/api/community/comments/${r.id}`); toast('Removed', 'ok'); } catch (err) { toast(err.message, 'error'); }
+              loadReports();
+            } }, 'Remove'),
+            h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: async (e) => {
+              e.currentTarget.disabled = true;
+              try { await api.post('/api/admin/community/reports/dismiss', { kind: r.kind, id: r.id }); toast('Kept', 'ok'); } catch (err) { toast(err.message, 'error'); }
+              loadReports();
+            } }, 'Keep')))))));
+    } catch (err) {
+      clear(reportsBox, errorBlock(err.message, loadReports));
+    }
+  }
+  loadReports();
+
   const act = (label, cls, fn) => h('button', { class: `btn btn-sm ${cls}`, type: 'button', onclick: async (e) => {
     e.currentTarget.disabled = true;
     try { await fn(); } catch (err) { toast(err.message, 'error'); }

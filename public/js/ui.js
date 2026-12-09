@@ -59,7 +59,12 @@ const ICONS = {
   trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
   edit: '<path d="M5 19h4L19 9l-4-4L5 15z"/>',
   back: '<path d="M15 6l-6 6 6 6"/>',
-  crown: '<path d="M4 8l4 3.5L12 5l4 6.5L20 8l-1.6 10H5.6z"/><path d="M6 21h12"/>',
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  users: '<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="8.5" r="2.6"/><path d="M15.5 13.6A4.5 4.5 0 0 1 21 18"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  flag: '<path d="M6 21V4h10l-1.5 4L16 12H6"/>',
+  pin: '<path d="M9 4h6l-1 5 3 3H7l3-3z"/><path d="M12 15v6"/>',
+    crown: '<path d="M4 8l4 3.5L12 5l4 6.5L20 8l-1.6 10H5.6z"/><path d="M6 21h12"/>',
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
 };
 
@@ -144,6 +149,22 @@ export function timeAgo(iso) {
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+// Full words for the community: "just now", "9 hours ago", "yesterday", "3 weeks ago".
+export function timeAgoLong(iso) {
+  const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s < 45) return 'just now';
+  const m = Math.floor(s / 60);
+  if (m < 60) return m <= 1 ? '1 minute ago' : `${m} minutes ago`;
+  const hrs = Math.floor(m / 60);
+  if (hrs < 24) return hrs === 1 ? '1 hour ago' : `${hrs} hours ago`;
+  const d = Math.floor(hrs / 24);
+  if (d === 1) return 'yesterday';
+  if (d < 7) return `${d} days ago`;
+  if (d < 30) return Math.floor(d / 7) === 1 ? '1 week ago' : `${Math.floor(d / 7)} weeks ago`;
+  const dt = new Date(iso);
+  return dt.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: dt.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+}
+
 export function dateTime(iso) {
   return new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
@@ -213,6 +234,11 @@ export const ACTIVITY_LABELS = {
   'plan.activated': 'Payment received, plan switched on',
   'admin.plan_changed': 'Member plan changed',
   'admin.about_updated': 'About page updated',
+  'community.posted': 'Posted in the community',
+  'community.post_deleted': 'Deleted a community post',
+  'admin.community_post_removed': 'Community post removed',
+  'admin.community_post_pinned': 'Community post pinned',
+  'admin.community_post_unpinned': 'Community post unpinned',
 };
 // Any action without a label still reads as words, never as code.
 export function activityLabel(action) {

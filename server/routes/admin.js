@@ -45,6 +45,7 @@ function register(router) {
         (SELECT count(*) FROM verification_requests WHERE status = 'pending')::int AS pending_verifications,
         (SELECT count(*) FROM password_help_requests WHERE handled_at IS NULL)::int AS password_help,
         (SELECT count(*) FROM users WHERE plan = 'pro' AND plan_until > now())::int AS pro_active,
+        (SELECT count(DISTINCT coalesce(post_id, comment_id)) FROM community_reports WHERE handled_at IS NULL)::int AS community_reports,
         (SELECT count(*) FROM users WHERE plan = 'promax' AND plan_until > now())::int AS promax_active,
         (SELECT coalesce(sum(amount), 0) FROM payments WHERE status = 'success' AND paid_at >= date_trunc('month', now()))::bigint AS revenue_month,
         (SELECT coalesce(sum(amount), 0) FROM payments WHERE status = 'success')::bigint AS revenue_total,
@@ -64,7 +65,7 @@ function register(router) {
         round(avg(duration_ms) FILTER (WHERE status = 'completed'))::int AS avg_ms
       FROM analyses WHERE created_at > now() - interval '7 days'`);
     return {
-      counts: { users: c.users, onlineNow: c.online_now, verified: c.verified, pendingVerifications: c.pending_verifications, passwordHelp: c.password_help, proActive: c.pro_active, proMaxActive: c.promax_active, revenueMonth: c.revenue_month / 100, revenueTotal: c.revenue_total / 100, newUsers7d: c.users_7d, suspended: c.suspended, active24h: c.active_24h, analyses: c.analyses, analyses24h: c.analyses_24h, journalTrades: c.trades },
+      counts: { users: c.users, onlineNow: c.online_now, verified: c.verified, pendingVerifications: c.pending_verifications, passwordHelp: c.password_help, proActive: c.pro_active, communityReports: c.community_reports, proMaxActive: c.promax_active, revenueMonth: c.revenue_month / 100, revenueTotal: c.revenue_total / 100, newUsers7d: c.users_7d, suspended: c.suspended, active24h: c.active_24h, analyses: c.analyses, analyses24h: c.analyses_24h, journalTrades: c.trades },
       analysis7d: analysisHealth,
       health: {
         version: config.version,

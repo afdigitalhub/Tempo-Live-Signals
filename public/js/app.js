@@ -9,6 +9,7 @@ const NAV = [
   { key: 'dashboard', path: '/dashboard', label: 'Dashboard', short: 'Dashboard', icon: 'dashboard' },
   { key: 'journal', path: '/journal', label: 'Journal', short: 'Journal', icon: 'journal' },
   { key: 'academy', path: '/academy', label: 'Academy', short: 'Academy', icon: 'academy' },
+  { key: 'community', path: '/community', label: 'Community', short: 'Community', icon: 'users' },
 ];
 
 const ROUTES = [
@@ -23,6 +24,8 @@ const ROUTES = [
   { re: /^\/account$/, page: 'account', nav: 'account', title: 'Account' },
   { re: /^\/plans$/, page: 'plans', nav: 'plans', title: 'Plans' },
   { re: /^\/about$/, page: 'about', nav: 'about', title: 'About TEMPOFX' },
+  { re: /^\/community$/, page: 'community', nav: 'community', title: 'Community' },
+  { re: /^\/community\/([0-9a-f-]{36})$/, page: 'community', nav: 'community', title: 'Community', params: ['id'] },
   { re: /^\/admin$/, page: 'admin', nav: 'admin', title: 'Command centre', admin: true },
 ];
 const PUBLIC = {
@@ -101,6 +104,7 @@ async function loadPage(name) {
     account: () => import('./pages/account.js'),
     plans: () => import('./pages/plans.js'),
     about: () => import('./pages/about.js'),
+    community: () => import('./pages/community.js'),
     admin: () => import('./pages/admin.js'),
   };
   return mods[name]();
@@ -134,8 +138,8 @@ function bottomNav(active) {
     item(byKey.dashboard),
     item(byKey.chart),
     h('a', { class: `bn-item bn-analyse ${active === 'analyse' ? 'active' : ''}`, href: '/analyse', 'data-link': true }, h('span', { class: 'fab' }, icon('analyse')), 'Analyse'),
-    item(byKey.academy),
-    item(byKey.journal));
+    item(byKey.community),
+    item(byKey.academy));
 }
 
 function themeButton() {

@@ -25,6 +25,7 @@ require('./routes/assistant').register(router);
 require('./routes/plans').register(router);
 require('./routes/markets').register(router);
 require('./routes/about').register(router);
+require('./routes/community').register(router);
 require('./routes/admin').register(router);
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
