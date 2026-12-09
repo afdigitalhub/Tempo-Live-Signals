@@ -1,3 +1,4 @@
+import { markNewMember } from '../notify.js';
 import { api } from '../api.js';
 import { h, clear, icon, field, showFieldErrors } from '../ui.js';
 
@@ -126,6 +127,7 @@ function register(root, { navigate, setUser }) {
       try {
         const body = { displayName: name.value, email: email.value, password: password.value, ref: ref || undefined };
         const r = await api.post('/api/auth/register', body);
+        markNewMember();
         setUser(r.user);
         navigate('/analyse', { replace: true });
       } catch (err) {

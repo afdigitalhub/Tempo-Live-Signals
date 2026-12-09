@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { riskPanel } from './risk.js';
-import { h, clear, icon, toast, fmtPrice, timeAgo, dateTime, loading, errorBlock, upgradeCard } from '../ui.js';
+import { h, clear, icon, toast, fmtPrice, timeAgo, dateTime, loading, errorBlock, upgradeCard, greeting } from '../ui.js';
 
 const ACCEPT = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -421,7 +421,7 @@ async function showUpload(root, ctx) {
 
   clear(root,
     h('div', { class: 'page-head analyse-head' },
-      h('div', null, h('h1', null, 'Analyse a chart'), h('p', { class: 'lede' }, 'One screenshot is enough. You get BUY, SELL or WAIT with entry, stop loss, two targets and the evidence behind it.')),
+      h('div', null, h('p', { class: 'greet' }, `${greeting(ctx.user && ctx.user.displayName)}.`), h('h1', null, 'Analyse a chart'), h('p', { class: 'lede' }, 'One screenshot is enough. You get BUY, SELL or WAIT with entry, stop loss, two targets and the evidence behind it.')),
       quotaEl),
     h('div', { class: 'upload-area' }, offline, upsell, zone, input, errorEl),
     h('section', { class: 'panel panel-pad history' }, h('div', { class: 'panel-head' }, h('h2', null, 'Your recent analyses')), history));

@@ -14,6 +14,7 @@ const { audit, publicUser, getConfig } = require('../lib/common');
 const plans = require('../lib/plans');
 const paystack = require('../lib/paystack');
 const referrals = require('../lib/referrals');
+const push = require('../lib/push');
 
 function publicPayment(p) {
   return {
@@ -24,7 +25,8 @@ function publicPayment(p) {
 
 // Applies a confirmed Paystack transaction. Checks the amount and currency against what we asked for.
 async function settle(reference, tx) {
-  return db.tx(async (client) => {
+  let reward = null;
+  const out = await db.tx(async (client) => {
     const pay = (await client.query('SELECT * FROM payments WHERE reference = $1 FOR UPDATE', [reference])).rows[0];
     if (!pay) return null;
     if (pay.status === 'success') return { payment: pay, applied: false };
@@ -43,7 +45,7 @@ async function settle(reference, tx) {
     } else {
       until = plans.extendUntil(user, pay.plan, pay.period);
       await client.query('UPDATE users SET plan = $2, plan_until = $3, updated_at = now() WHERE id = $1', [user.id, pay.plan, until]);
-      await referrals.rewardInviter(client, user, pay.reference);
+      reward = await referrals.rewardInviter(client, user, pay.reference);
     }
     const row = (await client.query(
       `UPDATE payments SET status = 'success', channel = $2, message = NULL, plan_until = $3, paid_at = COALESCE($4::timestamptz, now()), updated_at = now() WHERE id = $1 RETURNING *`,
@@ -51,6 +53,17 @@ async function settle(reference, tx) {
     )).rows[0];
     return { payment: row, applied: true };
   });
+  if (out && out.applied) {
+    const p = out.payment;
+    const name = p.plan === 'promax' ? 'Pro Max' : p.plan === 'pro' ? 'Pro' : null;
+    push.notify(p.user_id, name
+      ? { title: `Payment received: ${name} is active`, body: `Thank you. ${name} is on until ${new Date(p.plan_until).toDateString().slice(4)}. Your daily signals are ready.`, url: '/plans', tag: 'payment', urgent: true }
+      : { title: 'Payment received: blue check is on', body: 'Your profile now shows the verified blue check.', url: '/account', tag: 'payment', urgent: true });
+    if (reward && reward.inviterId) {
+      push.notify(reward.inviterId, { title: `You earned ${reward.days} free Pro days`, body: 'A friend you invited just upgraded. Thank you for sharing TEMPOFX.', url: '/invite', tag: 'referral' });
+    }
+  }
+  return out;
 }
 
 async function catalogue() {

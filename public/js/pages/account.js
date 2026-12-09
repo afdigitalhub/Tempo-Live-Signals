@@ -3,6 +3,7 @@ import { installButton, isInstalled } from '../app.js';
 import { getTheme, setTheme } from '../theme.js';
 import { h, clear, icon, avatar, verifiedBadge, founderBadge, planBadge, field, showFieldErrors, toast, timeAgo, loading, errorBlock, ACTIVITY_LABELS, activityLabel } from '../ui.js';
 import { startCheckout } from './plans.js';
+import * as notify from '../notify.js';
 
 const LEVELS = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced', professional: 'Professional' };
 
@@ -252,6 +253,36 @@ export async function render(root, ctx) {
     api.get('/api/verification').then(draw).catch(() => verifyCard.remove());
   }
 
+  // Notifications on this device.
+  const notifBox = h('section', { class: 'panel panel-pad' });
+  const drawNotif = async () => {
+    let st = 'unsupported';
+    try { st = await notify.status(); } catch { /* keep unsupported */ }
+    const text = {
+      on: 'On for this device. You get signals, payments, replies and founder news.',
+      off: 'Off on this device. Turn on to know the moment your signal is ready.',
+      blocked: 'Blocked in your browser settings. Open the site settings for TEMPOFX and allow notifications.',
+      unsupported: 'This browser cannot show notifications. Try Chrome.',
+      'needs-install': 'On iPhone: tap Share, then "Add to Home Screen", and turn notifications on from the installed app.',
+    }[st];
+    const btns = [];
+    if (st === 'off') btns.push(h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: async (e) => {
+      e.target.disabled = true;
+      try { await notify.enable(); toast('Notifications are on', 'ok'); api.post('/api/push/test', {}).catch(() => {}); } catch (err) { toast(err.message, 'error'); }
+      drawNotif();
+    } }, icon('bell'), 'Turn on'));
+    if (st === 'on') {
+      btns.push(h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: async () => {
+        try { const r = await api.post('/api/push/test', {}); toast(r.sent ? 'Test sent. Check your notifications.' : 'Could not reach this device. Turn notifications off and on again.', r.sent ? 'ok' : 'error'); } catch (err) { toast(err.message, 'error'); }
+      } }, 'Send a test'));
+      btns.push(h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: async () => { await notify.disable(); toast('Notifications off on this device', 'ok'); drawNotif(); } }, 'Turn off'));
+    }
+    clear(notifBox,
+      h('div', { class: 'panel-head' }, h('h2', null, 'Notifications'), st === 'on' ? h('span', { class: 'badge-role', style: 'color:var(--buy);border-color:rgba(34,195,142,.4)' }, 'On') : null),
+      h('div', { class: 'notif-row' }, h('p', { class: 'muted grow', style: 'margin:0' }, text), btns.length ? h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, btns) : null));
+  };
+  drawNotif();
+
   clear(root,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Account'), h('p', { class: 'lede' }, 'Your profile, security and devices.'))),
     h('div', { class: 'dash' },
@@ -268,6 +299,7 @@ export async function render(root, ctx) {
           h('span', { class: 'upgrade-icon' }, icon('info')),
           h('span', { class: 'grow' }, h('b', null, 'About TEMPOFX'), h('small', null, 'The founder, the story and the mission')),
           icon('back', 'flip')),
+        notifBox,
         appearance,
         h('section', { class: 'panel panel-pad' }, h('div', { class: 'panel-head' }, h('h2', null, 'Password')), pwForm),
         install,

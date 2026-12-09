@@ -11,6 +11,7 @@ const { limiter } = require('../lib/security');
 const { audit, UUID_RE } = require('../lib/common');
 const { storeImage } = require('./profile');
 const plans = require('../lib/plans');
+const push = require('../lib/push');
 
 const TOPICS = ['forex', 'signals', 'lessons', 'questions'];
 const REASONS = ['scam', 'spam', 'abuse', 'other'];
@@ -222,6 +223,10 @@ function register(router) {
     const r = await db.one(
       `SELECT c.*, u.display_name AS a_name, u.avatar_file_id AS a_avatar, u.role AS a_role, u.is_verified AS a_verified, u.plan AS a_plan, u.plan_until AS a_plan_until
          FROM community_comments c JOIN users u ON u.id = c.user_id WHERE c.id = $1`, [c.id]);
+    if (p.user_id !== ctx.user.id) {
+      const who = String(ctx.user.display_name || 'A member').trim().split(/\s+/)[0];
+      push.notify(p.user_id, { title: `${who} commented on your post`, body: text, url: `/community/${p.id}`, tag: `post-${p.id}` });
+    }
     ctx.status = 201;
     return { comment: { id: r.id, body: r.body, createdAt: r.created_at, author: author(r), canDelete: true } };
   });

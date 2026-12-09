@@ -36,7 +36,7 @@ export async function render(root, ctx) {
 
   const page = h('article', { class: 'about' },
     h('section', { class: 'ab-hero' },
-      h('div', { class: 'ab-photo' }, photo, h('span', { class: 'ab-check' }, verifiedBadge())),
+      h('div', { class: 'ab-photo' }, photo),
       h('div', { class: 'ab-who' },
         h('p', { class: 'ab-kicker' }, 'The founder'),
         h('h1', null, a.name, verifiedBadge()),

@@ -64,7 +64,8 @@ const ICONS = {
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   flag: '<path d="M6 21V4h10l-1.5 4L16 12H6"/>',
   pin: '<path d="M9 4h6l-1 5 3 3H7l3-3z"/><path d="M12 15v6"/>',
-    crown: '<path d="M4 8l4 3.5L12 5l4 6.5L20 8l-1.6 10H5.6z"/><path d="M6 21h12"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  crown: '<path d="M4 8l4 3.5L12 5l4 6.5L20 8l-1.6 10H5.6z"/><path d="M6 21h12"/>',
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
 };
 
@@ -199,6 +200,8 @@ export function showFieldErrors(fields, err) {
 export const ACTIVITY_LABELS = {
   'verification.requested': 'Asked to be verified',
   'auth.registered': 'Account created',
+  'push.enabled': 'Turned on notifications',
+  'admin.push_broadcast': 'Sent a notification to members',
   'auth.founder_registered': 'Founder account created',
   'auth.login': 'Signed in',
   'auth.login_failed': 'Failed sign-in attempt',
@@ -245,4 +248,12 @@ export function activityLabel(action) {
   if (ACTIVITY_LABELS[action]) return ACTIVITY_LABELS[action];
   const words = String(action).replace(/[._]/g, ' ').trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+// Good morning / Good afternoon / Good evening, by the member's own clock.
+export function greeting(name) {
+  const hr = new Date().getHours();
+  const part = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+  const first = String(name || '').trim().split(/\s+/)[0];
+  return first ? `${part}, ${first}` : part;
 }

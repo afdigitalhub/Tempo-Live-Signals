@@ -10,6 +10,7 @@ const { audit, UUID_RE, getConfig } = require('../lib/common');
 const { storeImage } = require('./profile');
 const { analyseAll, AnalysisError } = require('../analysis/provider');
 const { combineReports, normalizeInstrument, normalizeTimeframe } = require('../analysis/validate');
+const push = require('../lib/push');
 
 const MAX_CONCURRENT = 4;
 let running = 0;
@@ -42,7 +43,7 @@ function schedule(job, priority = false) {
 async function processAnalysis(id) {
   const started = Date.now();
   const row = await db.one(
-    `SELECT a.id, a.user_instrument, a.user_timeframe, f.data, f.mime
+    `SELECT a.id, a.user_id, a.user_instrument, a.user_timeframe, f.data, f.mime
        FROM analyses a JOIN files f ON f.id = a.file_id WHERE a.id = $1`,
     [id]
   );
@@ -57,6 +58,15 @@ async function processAnalysis(id) {
               model = $8, duration_ms = $9, completed_at = now() WHERE id = $1`,
       [id, out.status, out.instrument, out.timeframe, out.decision || null, Number.isInteger(out.confidence) ? out.confidence : null, out.report, out.model || null, Date.now() - started]
     );
+    if (out.status === 'completed') {
+      const what = [out.instrument, out.timeframe].filter(Boolean).join(' ');
+      const call = out.decision ? String(out.decision).toUpperCase() : 'READY';
+      push.notify(row.user_id, {
+        title: `${what || 'Your chart'}: ${call}${Number.isInteger(out.confidence) ? ` (${out.confidence}%)` : ''}`,
+        body: call === 'WAIT' ? 'No clean entry right now. Open TEMPOFX to see why and what to wait for.' : 'Your signal is ready: entry, stop loss and two targets. Tap to open.',
+        url: `/analyse/${id}`, tag: `analysis-${id}`, urgent: true, ttl: 3600,
+      });
+    }
   } catch (err) {
     const known = err instanceof AnalysisError || err.retryable !== undefined;
     const message = known ? err.message : 'The analysis could not be completed. Please try again.';

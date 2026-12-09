@@ -27,6 +27,7 @@ require('./routes/markets').register(router);
 require('./routes/about').register(router);
 require('./routes/community').register(router);
 require('./routes/invite').register(router);
+require('./routes/push').register(router);
 require('./routes/admin').register(router);
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -209,6 +210,9 @@ function start() {
   setInterval(() => {
     require('./routes/plans').reconcilePending().catch((err) => console.error(JSON.stringify({ level: 'error', msg: 'reconcilePending failed', error: err.message })));
   }, 3 * 60 * 1000).unref();
+  setInterval(() => {
+    require('./lib/push').remindEndingPlans().catch((err) => console.error(JSON.stringify({ level: 'error', msg: 'plan reminders failed', error: err.message })));
+  }, 30 * 60 * 1000).unref();
   require('./routes/analyses').recoverStale().catch((err) => console.error(JSON.stringify({ level: 'error', msg: 'recoverStale failed', error: err.message })));
   return new Promise((resolve) => {
     server.listen(config.port, () => {

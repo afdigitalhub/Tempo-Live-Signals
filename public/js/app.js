@@ -275,6 +275,7 @@ async function render() {
       },
       isCurrent: () => renderId === state.renderId,
     })) || null;
+    if (renderId === state.renderId && route.nav !== 'plans') setTimeout(() => import('./notify.js').then((n) => n.maybeAsk(state.user)).catch(() => {}), 1500);
   } catch (err) {
     if (renderId !== state.renderId) return;
     clear(content, errorBlock(err.message || 'This page could not be loaded.', () => render()));

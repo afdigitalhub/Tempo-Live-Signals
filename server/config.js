@@ -45,6 +45,12 @@ const config = {
     // Only the automated tests may point this at a stand-in server.
     testBaseUrl: env === 'test' ? clean(process.env.PAYSTACK_TEST_BASE_URL) : '',
   },
+  // Phone and browser notifications (Web Push). The private key stays on the server.
+  push: {
+    publicKey: clean(process.env.VAPID_PUBLIC_KEY),
+    privateKey: clean(process.env.VAPID_PRIVATE_KEY),
+    subject: clean(process.env.VAPID_SUBJECT) || 'mailto:hizroyalliltempo@gmail.com',
+  },
   marketData: {
     provider: clean(process.env.MARKET_DATA_PROVIDER),
     apiKey: clean(process.env.MARKET_DATA_API_KEY),
@@ -95,6 +101,7 @@ config.services = function services() {
       live: config.paystack.secretKey.startsWith('sk_live_'),
       provider: config.paystack.secretKey ? 'Paystack' : null,
     },
+    notifications: { configured: Boolean(config.push.publicKey && config.push.privateKey) },
     broker: { configured: Boolean(config.metaapi.token), provider: config.metaapi.token ? 'MetaApi' : null },
     marketData: {
       configured: Boolean(config.marketData.provider && config.marketData.apiKey),

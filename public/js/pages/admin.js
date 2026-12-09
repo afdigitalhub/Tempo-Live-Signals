@@ -472,14 +472,65 @@ async function settings(el, me) {
   }
 }
 
+// Founder: send a notification to members' phones and computers.
+async function notifications(el, me) {
+  clear(el, loading());
+  let d;
+  try {
+    d = await api.get('/api/admin/push');
+  } catch (err) {
+    return clear(el, errorBlock(err.message, () => notifications(el, me)));
+  }
+  const stat = (n, label) => h('div', null, h('b', { class: 'num' }, String(n)), h('small', { class: 'muted' }, label));
+  const title = h('input', { class: 'input', maxlength: 60, placeholder: 'Gold setup forming now', disabled: !me.isFounder });
+  const msg = h('textarea', { class: 'input', maxlength: 180, rows: 3, placeholder: 'London is open. Check the app for today\'s XAUUSD plan.', disabled: !me.isFounder });
+  const count = h('small', { class: 'muted' }, '0 / 180');
+  msg.addEventListener('input', () => { count.textContent = `${msg.value.length} / 180`; });
+  const aud = h('select', { class: 'input', style: 'max-width:280px', disabled: !me.isFounder },
+    h('option', { value: 'all' }, 'Everyone with notifications on'),
+    h('option', { value: 'paid' }, 'Pro and Pro Max only'),
+    h('option', { value: 'free' }, 'Free members only'));
+  const open = h('select', { class: 'input', style: 'max-width:280px', disabled: !me.isFounder },
+    [['/dashboard', 'Dashboard'], ['/analyse', 'Analyse'], ['/plans', 'Plans'], ['/community', 'Community'], ['/academy', 'Academy'], ['/markets', 'Markets']].map(([v, l]) => h('option', { value: v }, l)));
+  const send = h('button', { class: 'btn btn-primary', type: 'button', disabled: !me.isFounder || !d.enabled }, icon('bell'), 'Send notification');
+  send.addEventListener('click', async () => {
+    if (!confirm(`Send "${title.value.trim()}" to ${aud.options[aud.selectedIndex].text.toLowerCase()}?`)) return;
+    send.disabled = true;
+    try {
+      const r = await api.post('/api/admin/push/broadcast', { title: title.value, body: msg.value, audience: aud.value, url: open.value });
+      toast(`Sent to ${r.sent} of ${r.devices} devices`, 'ok');
+      notifications(el, me);
+    } catch (err) {
+      toast(err.message, 'error');
+      send.disabled = false;
+    }
+  });
+  clear(el,
+    h('section', { class: 'panel panel-pad', style: 'max-width:640px' },
+      h('div', { class: 'panel-head' }, h('h2', null, 'Send a notification')),
+      !d.enabled ? h('p', { class: 'muted' }, 'Notifications are being switched on for the app.') : null,
+      h('div', { class: 'stat-strip', style: 'margin-bottom:16px;grid-template-columns:repeat(3,minmax(0,1fr))' }, stat(d.members, 'members with notifications on'), stat(d.paid, 'of them on Pro or Pro Max'), stat(d.devices, 'devices')),
+      h('div', { class: 'form' },
+        h('label', { class: 'field' }, h('span', null, 'Title'), title),
+        h('label', { class: 'field' }, h('span', null, 'Message'), msg, count),
+        h('div', { class: 'form-row' }, h('label', { class: 'field' }, h('span', null, 'Send to'), aud), h('label', { class: 'field' }, h('span', null, 'Opens'), open)),
+        me.isFounder ? h('div', { class: 'form-actions' }, send) : h('p', { class: 'muted' }, 'Only the founder can send notifications.'),
+        h('small', { class: 'muted' }, 'Up to 6 a day. Use it for news that matters, so members keep notifications on.'))),
+    d.recent.length ? h('section', { class: 'panel panel-pad', style: 'max-width:640px;margin-top:18px' },
+      h('div', { class: 'panel-head' }, h('h2', null, 'Recently sent')),
+      h('div', { style: 'display:grid;gap:12px' }, d.recent.map((r) => h('div', null,
+        h('b', null, r.title), h('p', { class: 'muted', style: 'margin:2px 0' }, r.body),
+        h('small', { class: 'muted' }, `${timeAgo(r.at)}, delivered to ${r.sent} of ${r.devices} devices`))))) : null);
+}
+
 export function render(root, ctx) {
   const me = ctx.user;
   const body = h('div');
-  const tabs = [['members', 'Members'], ['money', 'Payments'], ['overview', 'Overview'], ['audit', 'Audit log'], ['settings', 'Settings']];
+  const tabs = [['members', 'Members'], ['money', 'Payments'], ['overview', 'Overview'], ['notify', 'Notifications'], ['audit', 'Audit log'], ['settings', 'Settings']];
   const bar = h('div', { class: 'tabs', role: 'tablist' });
   const show = (key) => {
     bar.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.key === key));
-    ({ overview, members, money, audit: auditLog, settings })[key](body, me);
+    ({ overview, members, money, notify: notifications, audit: auditLog, settings })[key](body, me);
   };
   tabs.forEach(([k, label]) => bar.append(h('button', { class: 'tab', role: 'tab', dataset: { key: k }, onclick: () => show(k) }, label)));
   clear(root,

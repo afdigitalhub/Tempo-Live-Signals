@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { mountAccount } from './account-panel.js';
 import { founderLine } from '../assistant.js';
-import { h, clear, icon, fmtMoney, timeAgo, loading, errorBlock, founderBadge, verifiedBadge, toast, planBadge, upgradeCard } from '../ui.js';
+import { h, clear, icon, fmtMoney, timeAgo, loading, errorBlock, founderBadge, verifiedBadge, toast, planBadge, upgradeCard, greeting } from '../ui.js';
 
 function equityChart(points) {
   const W = 800, H = 200, padT = 16, padB = 18;
@@ -147,7 +147,7 @@ export async function render(root, ctx) {
   clear(root,
     h('div', { class: 'page-head' },
       h('div', null,
-        h('div', { class: 'hello' }, h('h1', null, `Hello, ${u.displayName.split(' ')[0]}`), u.isFounder && u.isVerified ? founderBadge() : u.isVerified ? verifiedBadge() : null, planBadge(u)),
+        h('div', { class: 'hello' }, h('h1', null, greeting(u.displayName)), u.isFounder && u.isVerified ? founderBadge() : u.isVerified ? verifiedBadge() : null, planBadge(u)),
         h('p', { class: 'lede' }, 'Your account, performance, analyses and results in one place. Every figure comes from your own records.')),
       h('div', { class: 'dash-quick' },
         h('a', { class: 'btn btn-ghost btn-sm', href: '/journal', 'data-link': true }, icon('journal'), 'Journal'),
