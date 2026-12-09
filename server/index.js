@@ -28,6 +28,7 @@ require('./routes/about').register(router);
 require('./routes/community').register(router);
 require('./routes/invite').register(router);
 require('./routes/push').register(router);
+require('./routes/news').register(router);
 require('./routes/admin').register(router);
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -210,6 +211,10 @@ function start() {
   setInterval(() => {
     require('./routes/plans').reconcilePending().catch((err) => console.error(JSON.stringify({ level: 'error', msg: 'reconcilePending failed', error: err.message })));
   }, 3 * 60 * 1000).unref();
+  // 30 minutes before high-impact news, every member with notifications gets a warning.
+  setInterval(() => {
+    require('./lib/push').alertNews().catch((err) => console.error(JSON.stringify({ level: 'error', msg: 'news alerts failed', error: err.message })));
+  }, 5 * 60 * 1000).unref();
   setInterval(() => {
     require('./lib/push').remindEndingPlans().catch((err) => console.error(JSON.stringify({ level: 'error', msg: 'plan reminders failed', error: err.message })));
   }, 30 * 60 * 1000).unref();

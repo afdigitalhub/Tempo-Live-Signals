@@ -31,6 +31,8 @@ async function startServer(extraEnv = {}) {
     ...extraEnv,
   };
   execFileSync(process.execPath, ['server/migrate.js'], { cwd: ROOT, env, stdio: 'pipe' });
+  // Real scheduled news (like the FOMC seed) must not change test results depending on the day the tests run.
+  if (!extraEnv.KEEP_NEWS) execFileSync('psql', [TEST_DB, '-q', '-c', 'DELETE FROM news_events;'], { stdio: 'pipe' });
   const child = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stderr = '';
   child.stderr.on('data', (d) => { stderr += d; });

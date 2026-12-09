@@ -1472,3 +1472,31 @@ body.tm-locked .bottomnav, body.tm-locked .ast-root { display: none !important; 
 @media (prefers-reduced-motion: reduce) { .np-backdrop, .np-card { animation: none; } }
 .notif-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .notif-row .grow { flex: 1 1 220px; min-width: 0; }
+
+/* News Shield */
+.news-slot:empty { display: none; }
+.news-slot { margin-bottom: 18px; }
+.news-shield { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: var(--r-md); border: 1px solid; }
+.news-shield b { display: block; font-size: 15px; }
+.news-shield p { margin: 3px 0 0; font-size: 14px; line-height: 1.45; }
+.news-shield.on { background: rgba(240, 80, 110, .1); border-color: rgba(240, 80, 110, .45); color: var(--text); }
+.news-shield.on .ns-icon { color: var(--sell); }
+.news-shield.soon { background: rgba(233, 185, 73, .1); border-color: rgba(233, 185, 73, .45); color: var(--text); }
+.news-shield.soon .ns-icon { color: var(--gold); }
+.ns-icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; }
+.ns-icon svg, .ns-icon > * { width: 24px !important; height: 24px !important; }
+.news-card .panel-head h2 { display: flex; align-items: center; gap: 8px; }
+.news-card .panel-head h2 svg { width: 20px; height: 20px; color: var(--cyan, #2fd4e6); }
+.news-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.news-list li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2, rgba(255, 255, 255, .03)); border: 1px solid var(--line); }
+.news-list .grow { min-width: 0; flex: 1; }
+.news-list b { display: block; font-size: 14.5px; }
+.news-list small { color: var(--muted); }
+.news-impact { flex: none; font-size: 11.5px; font-weight: 800; padding: 3px 8px; border-radius: 999px; }
+.news-impact.high { color: var(--sell); background: rgba(240, 80, 110, .12); }
+.news-impact.medium { color: var(--gold); background: rgba(233, 185, 73, .14); }
+.news-left { flex: none; font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums; }
+.news-foot { margin: 12px 0 0; font-size: 13px; }
+.news-admin-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.news-admin-row .grow { min-width: 0; flex: 1; }
+.news-admin-row b { display: block; }

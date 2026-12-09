@@ -133,4 +133,20 @@ async function remindEndingPlans() {
   return rows.length;
 }
 
-module.exports = { remindEndingPlans, configured, allowedEndpoint, toUser, notify, broadcast, PUSH_HOSTS };
+// About 30 minutes before a high-impact event, once per event.
+async function alertNews() {
+  if (!configured()) return 0;
+  const due = await db.many(
+    `UPDATE news_events SET alerted_at = now()
+      WHERE impact = 'high' AND alerted_at IS NULL AND at BETWEEN now() + interval '20 minutes' AND now() + interval '40 minutes'
+      RETURNING title, currency, at, before_min, after_min`);
+  for (const e of due) {
+    const at = new Date(e.at);
+    const until = new Date(at.getTime() + e.after_min * 60000);
+    const t = (d) => `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+    await broadcast({ title: `News Shield: ${e.title} at ${t(at)} GMT`, body: `High-impact ${e.currency} news. Avoid new ${e.currency === 'ALL' ? '' : `${e.currency}, gold and index `}trades until ${t(until)} GMT and keep your stop losses in place.`, url: '/dashboard', tag: 'news', urgent: true, ttl: 3600 });
+  }
+  return due.length;
+}
+
+module.exports = { alertNews, remindEndingPlans, configured, allowedEndpoint, toUser, notify, broadcast, PUSH_HOSTS };

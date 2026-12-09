@@ -1,3 +1,4 @@
+import { newsShield } from '../news.js';
 import { api } from '../api.js';
 import { mountAccount } from './account-panel.js';
 import { founderLine } from '../assistant.js';
@@ -154,6 +155,7 @@ export async function render(root, ctx) {
         h('a', { class: 'btn btn-ghost btn-sm', href: '/community', 'data-link': true }, icon('users'), 'Community'),
         h('a', { class: 'btn btn-ghost btn-sm', href: '/invite', 'data-link': true }, icon('heart'), 'Invite friends'))),
     d.announcement ? h('div', { class: 'announcement' }, icon('info'), h('span', null, d.announcement)) : null,
+    newsShield(),
     planReminder(u),
     u.avatarUrl ? null : photoPrompt(ctx),
     u.isFounder ? null : founderSlot(),

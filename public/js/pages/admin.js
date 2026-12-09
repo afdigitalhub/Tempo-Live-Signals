@@ -523,14 +523,66 @@ async function notifications(el, me) {
         h('small', { class: 'muted' }, `${timeAgo(r.at)}, delivered to ${r.sent} of ${r.devices} devices`))))) : null);
 }
 
+// News Shield: the founder and admins add high-impact news. Signals on the markets it moves say WAIT around it.
+async function newsAdmin(el, me) {
+  clear(el, loading());
+  let d;
+  try {
+    d = await api.get('/api/admin/news');
+  } catch (err) {
+    return clear(el, errorBlock(err.message, () => newsAdmin(el, me)));
+  }
+  const fmt = (x) => new Date(x).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const title = h('input', { class: 'input', maxlength: 80, placeholder: 'US jobs report (NFP)' });
+  const cur = h('select', { class: 'input' }, d.currencies.map((c) => h('option', { value: c }, c === 'ALL' ? 'All markets' : c)));
+  const impact = h('select', { class: 'input' }, h('option', { value: 'high' }, 'High impact'), h('option', { value: 'medium' }, 'Medium impact'));
+  const when = h('input', { class: 'input', type: 'datetime-local' });
+  const before = h('input', { class: 'input', type: 'number', min: 0, max: 240, value: 60 });
+  const after = h('input', { class: 'input', type: 'number', min: 0, max: 240, value: 60 });
+  impact.addEventListener('change', () => { before.value = impact.value === 'high' ? 60 : 30; after.value = impact.value === 'high' ? 60 : 30; });
+  const add = h('button', { class: 'btn btn-primary', type: 'button' }, icon('shield'), 'Add to News Shield');
+  add.addEventListener('click', async () => {
+    if (!when.value) return toast('Choose the date and time (your local time).', 'error');
+    add.disabled = true;
+    try {
+      await api.post('/api/admin/news', { title: title.value, currency: cur.value, impact: impact.value, at: new Date(when.value).toISOString(), beforeMin: Number(before.value), afterMin: Number(after.value) });
+      toast('Added to the News Shield', 'ok');
+      newsAdmin(el, me);
+    } catch (err) {
+      toast(err.message, 'error');
+      add.disabled = false;
+    }
+  });
+  const rows = d.events.map((e) => h('div', { class: 'news-admin-row' },
+    h('span', { class: `news-impact ${e.impact}` }, e.impact === 'high' ? 'High' : 'Medium'),
+    h('div', { class: 'grow' }, h('b', null, e.title), h('small', { class: 'muted' }, `${e.currency}: ${fmt(e.at)}. Shield ${new Date(e.shieldFrom).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} to ${new Date(e.shieldUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${e.active ? ', on now' : ''}`)),
+    h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: async () => {
+      if (!confirm(`Remove "${e.title}" on ${fmt(e.at)}?`)) return;
+      try { await api.del(`/api/admin/news/${e.id}`); toast('Removed', 'ok'); newsAdmin(el, me); } catch (err) { toast(err.message, 'error'); }
+    } }, 'Remove')));
+  clear(el,
+    h('section', { class: 'panel panel-pad', style: 'max-width:720px' },
+      h('div', { class: 'panel-head' }, h('h2', null, 'Add high-impact news')),
+      h('p', { class: 'muted', style: 'margin-top:0' }, 'Add the big releases from your economic calendar (NFP, CPI, central bank decisions). Times are in your local time. Members get a warning 30 minutes before high-impact news.'),
+      h('div', { class: 'form' },
+        h('label', { class: 'field' }, h('span', null, 'Event'), title),
+        h('div', { class: 'form-row' }, h('label', { class: 'field' }, h('span', null, 'Currency'), cur), h('label', { class: 'field' }, h('span', null, 'Impact'), impact)),
+        h('label', { class: 'field' }, h('span', null, 'Date and time'), when),
+        h('div', { class: 'form-row' }, h('label', { class: 'field' }, h('span', null, 'Shield starts (minutes before)'), before), h('label', { class: 'field' }, h('span', null, 'Shield ends (minutes after)'), after)),
+        h('div', { class: 'form-actions' }, add))),
+    h('section', { class: 'panel panel-pad', style: 'max-width:720px;margin-top:18px' },
+      h('div', { class: 'panel-head' }, h('h2', null, 'Scheduled news')),
+      rows.length ? h('div', { style: 'display:grid;gap:10px' }, rows) : h('p', { class: 'muted' }, 'No news scheduled.')));
+}
+
 export function render(root, ctx) {
   const me = ctx.user;
   const body = h('div');
-  const tabs = [['members', 'Members'], ['money', 'Payments'], ['overview', 'Overview'], ['notify', 'Notifications'], ['audit', 'Audit log'], ['settings', 'Settings']];
+  const tabs = [['members', 'Members'], ['money', 'Payments'], ['overview', 'Overview'], ['notify', 'Notifications'], ['news', 'News Shield'], ['audit', 'Audit log'], ['settings', 'Settings']];
   const bar = h('div', { class: 'tabs', role: 'tablist' });
   const show = (key) => {
     bar.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.key === key));
-    ({ overview, members, money, notify: notifications, audit: auditLog, settings })[key](body, me);
+    ({ overview, members, money, notify: notifications, news: newsAdmin, audit: auditLog, settings })[key](body, me);
   };
   tabs.forEach(([k, label]) => bar.append(h('button', { class: 'tab', role: 'tab', dataset: { key: k }, onclick: () => show(k) }, label)));
   clear(root,

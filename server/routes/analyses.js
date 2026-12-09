@@ -11,6 +11,7 @@ const { storeImage } = require('./profile');
 const { analyseAll, AnalysisError } = require('../analysis/provider');
 const { combineReports, normalizeInstrument, normalizeTimeframe } = require('../analysis/validate');
 const push = require('../lib/push');
+const news = require('../lib/news');
 
 const MAX_CONCURRENT = 4;
 let running = 0;
@@ -52,7 +53,9 @@ async function processAnalysis(id) {
   try {
     // All connected AI engines read the chart at the same time; their checked answers are combined.
     const results = await analyseAll({ image: row.data, mime: row.mime, hints });
-    const out = combineReports(results, hints);
+    // News Shield: no new BUY or SELL on a market that high-impact news is about to move.
+    let out = combineReports(results, hints);
+    if (out.status === 'completed') out = news.applyShield(out, await news.activeFor(out.instrument).catch(() => []));
     await db.query(
       `UPDATE analyses SET status = $2, instrument = $3, timeframe = $4, decision = $5, confidence = $6, report = $7,
               model = $8, duration_ms = $9, completed_at = now() WHERE id = $1`,
