@@ -144,7 +144,8 @@ function userPrompt({ instrument, timeframe }, now = new Date()) {
   if (timeframe) hints.push(`The trader says the timeframe is ${timeframe}.`);
   const ctx = marketContext(now);
   const market = `Context: it is now ${ctx.time}, ${ctx.weekend ? 'the weekend: forex, gold and index markets are closed (crypto and Deriv synthetic indices still trade), and a gap at the open can skip the entry.' : `during the ${ctx.session}.`} Weigh this like a professional: in quiet hours prefer range plays and tighter targets, in liquid hours breakouts and trend continuation are more reliable.`;
-  return `Analyse this chart screenshot. ${hints.join(' ')} ${market} Respond with the report_chart_analysis tool.`.replace(/\s+/g, ' ').trim();
+  const newsLine = typeof arguments[0].news === 'string' && arguments[0].news ? ` News: ${arguments[0].news}` : '';
+  return `Analyse this chart screenshot. ${hints.join(' ')} ${market}${newsLine} Respond with the report_chart_analysis tool.`.replace(/\s+/g, ' ').trim();
 }
 
 module.exports = { SYSTEM_PROMPT, REPORT_TOOL, userPrompt, marketContext };

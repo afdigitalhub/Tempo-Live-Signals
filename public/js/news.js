@@ -32,19 +32,31 @@ export function newsShield({ compact = false } = {}) {
     const active = events.filter((e) => now >= new Date(e.shieldFrom).getTime() && now <= new Date(e.shieldUntil).getTime());
     const next = events.filter((e) => new Date(e.shieldFrom).getTime() > now);
     if (active.length) {
-      const e = active[0];
+      const phase = (e) => (now < new Date(e.at).getTime() ? 'before' : now < new Date(e.spikeUntil).getTime() ? 'spike' : 'post');
+      const e = active.find((x) => phase(x) !== 'post') || active[0];
+      const p = phase(e);
+      if (p === 'post') {
+        return clear(slot, h('div', { class: 'news-shield post', role: 'status' },
+          h('span', { class: 'ns-icon' }, icon('up')),
+          h('div', { class: 'grow' },
+            h('b', null, `Post-news setups are open: ${e.title}`),
+            h('p', null, `The spike is over and the market is choosing its direction. Analyse a fresh chart: TEMPOFX trades only the move the market chose after the news. Use half your normal lot until ${time(e.shieldUntil)} (${left(new Date(e.shieldUntil).getTime() - now)} left).`))));
+      }
+      const until = new Date(e.spikeUntil);
       return clear(slot, h('div', { class: 'news-shield on', role: 'status' },
         h('span', { class: 'ns-icon' }, icon('shield')),
         h('div', { class: 'grow' },
-          h('b', null, `News Shield is on: ${e.title}`),
-          h('p', null, `${e.currency} news at ${time(e.at)}. No new trades on ${affected(e.currency)} until ${time(e.shieldUntil)} (${left(new Date(e.shieldUntil).getTime() - now)} left). Keep your stop losses in place.`))));
+          h('b', null, p === 'before' ? `News Shield is on: ${e.title} at ${time(e.at)}` : `News spike: ${e.title}`),
+          h('p', null, p === 'before'
+            ? `Nobody knows which way it will move. No new trades on ${affected(e.currency)} now. Post-news setups open at ${time(until)} (in ${left(until.getTime() - now)}). Keep your stop losses in place.`
+            : `Price is jumping both ways and stop losses can be skipped. Don't trade ${affected(e.currency)} yet. Post-news setups open at ${time(until)} (in ${left(until.getTime() - now)}).`))));
     }
     if (compact) {
       const e = next[0];
       return clear(slot, e && new Date(e.shieldFrom).getTime() - now < 6 * 3600000
         ? h('div', { class: 'news-shield soon' }, h('span', { class: 'ns-icon' }, icon('shield')),
           h('div', { class: 'grow' }, h('b', null, `${e.title} in ${left(new Date(e.at).getTime() - now)}`),
-            h('p', null, `The News Shield starts at ${time(e.shieldFrom)}: signals on ${affected(e.currency)} will say WAIT until ${time(e.shieldUntil)}.`)))
+            h('p', null, `From ${time(e.shieldFrom)}, signals on ${affected(e.currency)} say WAIT. After the spike, at ${time(e.spikeUntil)}, TEMPOFX looks for the post-news move.`)))
         : null);
     }
     return clear(slot, h('section', { class: 'panel panel-pad news-card' },
@@ -55,7 +67,7 @@ export function newsShield({ compact = false } = {}) {
           h('div', { class: 'grow' }, h('b', null, e.title), h('small', null, `${e.currency} · ${day(e.at)} ${time(e.at)}`)),
           h('span', { class: 'news-left' }, left(new Date(e.at).getTime() - now)))))
         : h('p', { class: 'muted', style: 'margin:0' }, 'No high-impact news in the next 7 days. Signals run normally.'),
-      h('p', { class: 'muted news-foot' }, 'Around big news, prices can jump past any stop loss. TEMPOFX gives no new BUY or SELL on the markets it moves until the news has settled.')));
+      h('p', { class: 'muted news-foot' }, 'How TEMPOFX trades news: no trades before it or during the spike, when price jumps past stop losses. Once the spike settles, it looks for the move the market chose, with half the normal lot.')));
   };
   api.get('/api/news').then((r) => {
     events = r.events || [];

@@ -37,11 +37,25 @@ const windowOf = (e) => ({
 
 const hhmm = (d) => `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} GMT`;
 
+// before: no trades (nobody knows the direction). spike: no trades (price whips both ways, stops get skipped).
+// post: the market has chosen a direction; TEMPOFX looks for the post-news move with half the normal lot.
+function phaseOf(e, now = new Date()) {
+  const at = new Date(e.at).getTime();
+  const w = windowOf(e);
+  const t = now.getTime();
+  if (t < w.from.getTime() || t > w.until.getTime()) return null;
+  if (t < at) return 'before';
+  const spikeEnd = at + Math.min(e.spike_min ?? 15, e.after_min) * 60000;
+  return t < spikeEnd ? 'spike' : 'post';
+}
+
 function publicEvent(e, now = new Date()) {
   const w = windowOf(e);
+  const spikeEnd = new Date(new Date(e.at).getTime() + Math.min(e.spike_min ?? 15, e.after_min) * 60000);
   return {
     id: e.id, title: e.title, currency: e.currency, impact: e.impact, at: e.at, note: e.note || null,
-    shieldFrom: w.from, shieldUntil: w.until, active: now >= w.from && now <= w.until, source: e.source,
+    shieldFrom: w.from, shieldUntil: w.until, spikeUntil: spikeEnd, phase: phaseOf(e, now),
+    active: now >= w.from && now <= w.until, source: e.source,
   };
 }
 
@@ -65,14 +79,19 @@ async function activeFor(instrument, now = new Date()) {
 // Turns a BUY or SELL into WAIT while the shield is on. The levels stay visible as a plan for after the news.
 function applyShield(out, events) {
   if (!out || out.status !== 'completed' || !out.report || !events.length) return out;
-  const e = events[0];
-  const until = new Date(e.shieldUntil);
+  // The most restrictive phase wins: a "before" or "spike" event blocks even if another event is in its post phase.
+  const blocking = events.filter((x) => x.phase !== 'post');
+  if (!blocking.length) return postNews(out, events[0]);
+  const e = blocking[0];
+  const until = new Date(e.phase === 'post' ? e.shieldUntil : e.spikeUntil);
   const at = new Date(e.at);
-  const msg = `News Shield: ${e.title} (${e.currency}) at ${hhmm(at)}. High-impact news can jump price past any stop loss, so no new trades until ${hhmm(until)}.`;
-  const report = { ...out.report, newsShield: { title: e.title, currency: e.currency, at: e.at, until: e.shieldUntil } };
+  const msg = e.phase === 'before'
+    ? `News Shield: ${e.title} (${e.currency}) at ${hhmm(at)}. Nobody knows which way it will move, so no new trades before it. Post-news setups open at ${hhmm(until)}.`
+    : `News Shield: ${e.title} (${e.currency}) was released at ${hhmm(at)}. Price is still spiking both ways and stop losses can be skipped. Post-news setups open at ${hhmm(until)}.`;
+  const report = { ...out.report, newsShield: { title: e.title, currency: e.currency, at: e.at, until: until.toISOString(), phase: e.phase } };
   if (out.decision === 'BUY' || out.decision === 'SELL') {
     report.downgradeReasons = [msg, ...(report.downgradeReasons || [])];
-    report.waitTrigger = `After ${hhmm(until)}, analyse a fresh chart. Only take this ${out.decision} if price is still respecting the entry zone once the news has settled.`;
+    report.waitTrigger = `From ${hhmm(until)}, analyse a fresh chart: TEMPOFX then looks for the post-news move. Only take a ${out.decision} if the market chose that direction after the news.`;
     report.decision = 'WAIT';
     report.downgradedToWait = true;
     report.aiDecision = report.aiDecision || out.decision;
@@ -80,6 +99,29 @@ function applyShield(out, events) {
   }
   report.priceNotes = [msg, ...(report.priceNotes || [])];
   return { ...out, report };
+}
+
+// After the spike: the signal stands, with the rules for trading a post-news move.
+function postNews(out, e) {
+  const until = new Date(e.shieldUntil);
+  const report = { ...out.report, newsShield: { title: e.title, currency: e.currency, at: e.at, until: e.shieldUntil, phase: 'post' } };
+  const note = `Post-news setup after ${e.title} (${e.currency}, released ${hhmm(new Date(e.at))}). Use half your normal lot until ${hhmm(until)}: spreads can still be wide and a second wave can come.`;
+  report.priceNotes = [note, ...(report.priceNotes || [])];
+  return { ...out, report };
+}
+
+// Context for the AI: news that was just released, so it reads the post-news move like a news trader.
+async function promptContext(now = new Date()) {
+  const rows = await db.many(
+    `SELECT * FROM news_events WHERE $1 BETWEEN at - make_interval(mins => before_min) AND at + make_interval(mins => after_min) ORDER BY at`, [now]);
+  const lines = rows.map((e) => {
+    const p = phaseOf(e, now);
+    const mins = Math.round((now.getTime() - new Date(e.at).getTime()) / 60000);
+    if (p === 'post') return `High-impact ${e.currency} news (${e.title}) was released ${mins} minutes ago. If this chart is a market that ${e.currency} news moves: find the post-news move. Trade only in the direction price chose after the release (the side where it broke and held), enter on a pullback or retest of the post-news range, put the stop loss beyond the spike's extreme, and choose WAIT if the post-news direction is not clear.`;
+    if (p === 'spike') return `High-impact ${e.currency} news (${e.title}) was released ${mins} minutes ago and price is still spiking.`;
+    return `High-impact ${e.currency} news (${e.title}) is due in ${-mins} minutes.`;
+  });
+  return lines.join(' ');
 }
 
 async function createEvent(input, userId) {
@@ -97,12 +139,12 @@ async function createEvent(input, userId) {
   if (before < 0 || before > 240 || after < 0 || after > 240) errors.push('The shield can start and end up to 4 hours around the news.');
   if (errors.length) throw bad(errors[0]);
   return db.one(
-    `INSERT INTO news_events (title, currency, impact, at, before_min, after_min, note, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+    `INSERT INTO news_events (title, currency, impact, at, before_min, after_min, spike_min, note, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
      ON CONFLICT (title, at) DO UPDATE SET currency = EXCLUDED.currency, impact = EXCLUDED.impact,
-       before_min = EXCLUDED.before_min, after_min = EXCLUDED.after_min, note = EXCLUDED.note
+       before_min = EXCLUDED.before_min, after_min = EXCLUDED.after_min, spike_min = EXCLUDED.spike_min, note = EXCLUDED.note
      RETURNING *`,
-    [title, currency, impact, at, before, after, typeof input.note === 'string' ? input.note.trim().slice(0, 200) || null : null, userId]);
+    [title, currency, impact, at, before, after, Math.min(after, /FOMC|press conference/i.test(title) ? 45 : 15), typeof input.note === 'string' ? input.note.trim().slice(0, 200) || null : null, userId]);
 }
 
-module.exports = { CURRENCIES, currenciesOf, affects, upcoming, activeFor, applyShield, createEvent, publicEvent, windowOf, hhmm };
+module.exports = { phaseOf, promptContext, postNews, CURRENCIES, currenciesOf, affects, upcoming, activeFor, applyShield, createEvent, publicEvent, windowOf, hhmm };

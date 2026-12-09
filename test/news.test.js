@@ -70,3 +70,30 @@ test('News Shield end to end: staff add news, members see it, signals during it 
     await app.stop();
   }
 });
+
+test('news phases: before and spike block trades; after the spike the signal stands with half-lot rules', () => {
+  const base = Date.now();
+  const mk = (offsetMin) => news.publicEvent({ id: 'f', title: 'FOMC rate decision and press conference', currency: 'USD', impact: 'high', at: new Date(base - offsetMin * 60000), before_min: 60, after_min: 90, spike_min: 45 });
+  const sell = () => ({ status: 'completed', decision: 'SELL', report: { decision: 'SELL', downgradeReasons: [] } });
+  const before = mk(-20);
+  assert.equal(before.phase, 'before');
+  assert.equal(news.applyShield(sell(), [before]).decision, 'WAIT');
+  const spike = mk(10);
+  assert.equal(spike.phase, 'spike');
+  const s = news.applyShield(sell(), [spike]);
+  assert.equal(s.decision, 'WAIT');
+  assert.match(s.report.downgradeReasons[0], /still spiking/);
+  const post = mk(60);
+  assert.equal(post.phase, 'post');
+  const p = news.applyShield(sell(), [post]);
+  assert.equal(p.decision, 'SELL', 'after the spike the post-news trade is allowed');
+  assert.match(p.report.priceNotes[0], /half your normal lot/);
+  // Another event still before or spiking blocks, even if one is in its post phase.
+  assert.equal(news.applyShield(sell(), [post, before]).decision, 'WAIT');
+});
+
+test('the AI is told about just-released news and how to trade the post-news move', () => {
+  const { userPrompt } = require('../server/analysis/prompt');
+  const p = userPrompt({ instrument: 'XAUUSD', news: 'High-impact USD news (FOMC) was released 50 minutes ago. Trade only in the direction price chose after the release.' }, new Date('2026-12-09T19:50:00Z'));
+  assert.match(p, /News: High-impact USD news \(FOMC\) was released 50 minutes ago/);
+});

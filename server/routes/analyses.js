@@ -49,7 +49,7 @@ async function processAnalysis(id) {
     [id]
   );
   if (!row) return;
-  const hints = { instrument: row.user_instrument || null, timeframe: row.user_timeframe || null };
+  const hints = { instrument: row.user_instrument || null, timeframe: row.user_timeframe || null, news: await news.promptContext().catch(() => '') };
   try {
     // All connected AI engines read the chart at the same time; their checked answers are combined.
     const results = await analyseAll({ image: row.data, mime: row.mime, hints });

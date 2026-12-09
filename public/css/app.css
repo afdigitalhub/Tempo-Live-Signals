@@ -1500,3 +1500,5 @@ body.tm-locked .bottomnav, body.tm-locked .ast-root { display: none !important; 
 .news-admin-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
 .news-admin-row .grow { min-width: 0; flex: 1; }
 .news-admin-row b { display: block; }
+.news-shield.post { background: rgba(34, 195, 142, .1); border-color: rgba(34, 195, 142, .45); color: var(--text); }
+.news-shield.post .ns-icon { color: var(--buy); }

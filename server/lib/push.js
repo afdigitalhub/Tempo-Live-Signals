@@ -140,13 +140,23 @@ async function alertNews() {
     `UPDATE news_events SET alerted_at = now()
       WHERE impact = 'high' AND alerted_at IS NULL AND at BETWEEN now() + interval '20 minutes' AND now() + interval '40 minutes'
       RETURNING title, currency, at, before_min, after_min`);
+  // When the spike is over: the post-news window opens.
+  const open = await db.many(
+    `UPDATE news_events SET post_alerted_at = now()
+      WHERE impact = 'high' AND post_alerted_at IS NULL
+        AND now() >= at + make_interval(mins => spike_min) AND now() < at + make_interval(mins => after_min) - interval '10 minutes'
+      RETURNING title, currency, at, after_min`);
+  const hm = (d) => `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+  for (const e of open) {
+    const until = new Date(new Date(e.at).getTime() + e.after_min * 60000);
+    await broadcast({ title: `${e.title}: post-news setups are open`, body: `The spike is settling. Analyse a fresh chart now: TEMPOFX looks for the move the market chose. Use half your normal lot until ${hm(until)} GMT.`, url: '/analyse', tag: 'news', urgent: true, ttl: 1800 });
+  }
   for (const e of due) {
     const at = new Date(e.at);
-    const until = new Date(at.getTime() + e.after_min * 60000);
     const t = (d) => `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
-    await broadcast({ title: `News Shield: ${e.title} at ${t(at)} GMT`, body: `High-impact ${e.currency} news. Avoid new ${e.currency === 'ALL' ? '' : `${e.currency}, gold and index `}trades until ${t(until)} GMT and keep your stop losses in place.`, url: '/dashboard', tag: 'news', urgent: true, ttl: 3600 });
+    await broadcast({ title: `News Shield: ${e.title} at ${t(at)} GMT`, body: `High-impact ${e.currency} news. No new ${e.currency === 'ALL' ? '' : `${e.currency}, gold and index `}trades before it or during the spike. TEMPOFX will tell you when post-news setups open.`, url: '/dashboard', tag: 'news', urgent: true, ttl: 3600 });
   }
-  return due.length;
+  return due.length + open.length;
 }
 
 module.exports = { alertNews, remindEndingPlans, configured, allowedEndpoint, toUser, notify, broadcast, PUSH_HOSTS };
