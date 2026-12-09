@@ -1,5 +1,9 @@
 import { api } from '../api.js';
-import { h, clear, icon, verifiedBadge, founderBadge, presenceAvatar, activityLabel, toast, timeAgo, dateTime, loading, errorBlock } from '../ui.js';
+import { h, clear, icon, verifiedBadge, founderBadge, planBadge, presenceAvatar, activityLabel, toast, timeAgo, dateTime, loading, errorBlock } from '../ui.js';
+
+const cedis = (n, currency = 'GHS') => new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0 }).format(n);
+const PLAN_NAMES = { pro: 'Pro', promax: 'Pro Max', verify: 'Blue check' };
+const PERIOD_NAMES = { week: '1 week', month: '1 month', quarter: '3 months', once: 'one-time' };
 
 function dot(ok) {
   return h('span', { class: `dot ${ok ? 'ok' : 'off'}` });
@@ -19,6 +23,8 @@ async function overview(el) {
           h('div', null, h('span', null, 'Members'), h('b', null, String(c.users))),
           h('div', { class: 'cc-online' }, h('span', null, h('i', { class: 'presence-dot inline' }), 'Online now'), h('b', null, String(c.onlineNow))),
           h('div', null, h('span', null, 'Verified'), h('b', null, String(c.verified)), c.pendingVerifications ? h('small', { class: 'cc-pending' }, `${c.pendingVerifications} waiting`) : null),
+          h('div', null, h('span', null, 'Paying members'), h('b', null, String(c.proActive + c.proMaxActive)), h('small', { class: 'muted' }, `${c.proActive} Pro, ${c.proMaxActive} Pro Max`)),
+          h('div', { class: 'cc-money' }, h('span', null, 'Revenue this month'), h('b', null, cedis(c.revenueMonth))),
           h('div', null, h('span', null, 'New this week'), h('b', null, String(c.newUsers7d))),
           h('div', null, h('span', null, 'Active in 24 hours'), h('b', null, String(c.active24h))),
           h('div', null, h('span', null, 'Analyses in 24 hours'), h('b', null, String(c.analyses24h))))),
@@ -38,6 +44,9 @@ async function overview(el) {
               : !o.health.engineCheck || !o.health.engineCheck.engines
                 ? [svc('AI analysis brain', true, `Connected: ${s.ai.engines.join(', ')}. Start-up check still running.`)]
                 : o.health.engineCheck.engines.map((e) => svc(e.label, e.ok, e.ok ? `Connected and working (${e.model}${e.ms ? `, recent answers in ${(e.ms / 1000).toFixed(1)} s` : ''}).${e.note ? ` ${e.note}.` : ''}` : `${e.reason}`))),
+            svc('Payments', s.payments.configured, s.payments.configured
+              ? `Paystack connected${s.payments.live ? '' : ' in TEST mode (no real money)'}. Plans and the blue check switch on automatically.`
+              : 'Paystack is not connected yet. Add the secret key on Render to open payments.'),
             svc('Live prices and news calendar', true, 'TradingView, free and live.'),
             svc('Password help', true, s.email.configured ? 'Reset links are emailed automatically.' : 'Requests appear under Members. Tap "Create reset link" and send it.'),
             svc('Server', true, `Up for ${Math.round(o.health.uptimeSeconds / 60)} minutes, using ${o.health.memoryMb} MB of memory.`)))));
@@ -54,7 +63,7 @@ function seenText(u) {
 
 async function members(el, me) {
   const q = h('input', { class: 'input', placeholder: 'Search by name or email', type: 'search' });
-  const filters = [['all', 'All'], ['online', 'Online now'], ['verified', 'Verified'], ['unverified', 'Not verified'], ['suspended', 'Suspended']];
+  const filters = [['all', 'All'], ['online', 'Online now'], ['paid', 'Paid plans'], ['verified', 'Verified'], ['unverified', 'Not verified'], ['suspended', 'Suspended']];
   let filter = 'all';
   const chips = h('div', { class: 'chips cc-filters', role: 'group', 'aria-label': 'Show' });
   const list = h('div', { class: 'cc-list' }, loading());
@@ -202,6 +211,23 @@ async function members(el, me) {
           await api.post(`/api/admin/users/${u.id}/status`, { status: u.status === 'active' ? 'suspended' : 'active' });
           toast(u.status === 'active' ? 'Member suspended' : 'Member reactivated', 'ok');
         }));
+      if (me.isFounder && u.role !== 'admin') {
+        const pick = h('select', { class: 'input input-sm cc-plan-pick', 'aria-label': `Plan for ${u.displayName}` },
+          h('option', { value: '' }, 'Give plan'),
+          ['pro', 'promax'].flatMap((p) => ['week', 'month', 'quarter'].map((d) => h('option', { value: `${p}:${d}` }, `${PLAN_NAMES[p]}, ${PERIOD_NAMES[d]}`))),
+          u.plan !== 'free' ? h('option', { value: 'free:' }, 'End plan now') : null);
+        pick.addEventListener('change', async () => {
+          if (!pick.value) return;
+          const [plan, period] = pick.value.split(':');
+          pick.disabled = true;
+          try {
+            await api.post(`/api/admin/users/${u.id}/plan`, plan === 'free' ? { plan } : { plan, period });
+            toast(plan === 'free' ? `${u.displayName} is back on Free` : `${u.displayName} now has ${PLAN_NAMES[plan]}`, 'ok');
+          } catch (err) { toast(err.message, 'error'); }
+          load();
+        });
+        actions.append(pick);
+      }
       if (me.isFounder) {
         actions.append(act(u.role === 'admin' ? 'Remove admin' : 'Make admin', 'btn-ghost', async () => {
           await api.post(`/api/admin/users/${u.id}/role`, { role: u.role === 'admin' ? 'user' : 'admin' });
@@ -214,9 +240,10 @@ async function members(el, me) {
     return h('article', { class: `cc-member ${u.online ? 'is-online' : ''}` },
       presenceAvatar(u, u.online),
       h('div', { class: 'cc-who' },
-        h('b', null, u.displayName, u.isVerified ? verifiedBadge() : null),
+        h('b', null, u.displayName, u.isVerified || u.hasBlueCheck ? verifiedBadge() : null),
         h('small', null, u.email),
         h('div', { class: 'cc-meta' }, role,
+          u.plan && u.plan !== 'free' ? h('span', { class: 'cc-plan' }, planBadge({ plan: u.plan }), `until ${new Date(u.planUntil).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`) : null,
           h('span', { class: `cc-seen ${u.online ? 'on' : ''}` }, seenText(u)),
           h('span', { class: 'cc-joined' }, `Joined ${new Date(u.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`))),
       actions);
@@ -244,6 +271,59 @@ async function members(el, me) {
   const timer = setInterval(() => { if (document.body.contains(list)) load(); else clearInterval(timer); }, 30 * 1000);
 }
 
+// Money: every payment made through Paystack. Plans switch on by themselves; this is the record.
+async function money(el) {
+  clear(el, loading());
+  let status = 'success';
+  const chips = h('div', { class: 'chips cc-filters', role: 'group', 'aria-label': 'Show' });
+  const list = h('div', { class: 'cc-list' });
+  const head = h('div');
+  const load = async () => {
+    clear(list, loading());
+    try {
+      const [o, r] = await Promise.all([api.get('/api/admin/overview'), api.get(`/api/admin/payments?status=${status}`)]);
+      const c = o.counts;
+      clear(head,
+        r.ready ? null : h('div', { class: 'alert alert-info' }, h('b', null, 'Payments are not open yet. '), 'When the Paystack secret key is added, members can pay with MoMo or card and their plan switches on by itself.'),
+        r.ready && !r.live ? h('div', { class: 'alert alert-info' }, h('b', null, 'Test mode. '), 'Paystack is connected with a test key, so no real money moves. Switch to the live key to start earning.') : null,
+        h('section', { class: 'panel', style: 'margin-bottom:18px' },
+          h('div', { class: 'stat-strip cc-stats' },
+            h('div', { class: 'cc-money' }, h('span', null, 'This month'), h('b', null, cedis(c.revenueMonth))),
+            h('div', null, h('span', null, 'All time'), h('b', null, cedis(c.revenueTotal))),
+            h('div', null, h('span', null, 'Pro now'), h('b', null, String(c.proActive))),
+            h('div', null, h('span', null, 'Pro Max now'), h('b', null, String(c.proMaxActive))))));
+      if (!r.payments.length) {
+        clear(list, h('p', { class: 'empty-inline' }, status === 'success' ? 'No payments yet. They appear here the moment a member pays.' : 'Nothing here.'));
+        return;
+      }
+      clear(list, r.payments.map((p) => h('article', { class: 'cc-member cc-pay' },
+        presenceAvatar(p.user, false),
+        h('div', { class: 'cc-who' },
+          h('b', null, p.user.displayName),
+          h('small', null, p.user.email),
+          h('div', { class: 'cc-paid' },
+            h('span', null, h('em', null, 'Bought'), `${PLAN_NAMES[p.plan]}${p.period !== 'once' ? `, ${PERIOD_NAMES[p.period]}` : ''}`),
+            h('span', null, h('em', null, 'Paid with'), p.channel === 'mobile_money' ? 'Mobile money' : p.channel === 'card' ? 'Card' : p.channel || 'Not finished'),
+            h('span', null, h('em', null, 'When'), dateTime(p.paidAt || p.createdAt)),
+            p.planUntil ? h('span', null, h('em', null, 'Plan until'), new Date(p.planUntil).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })) : null,
+            h('span', null, h('em', null, 'Reference'), p.reference))),
+        h('div', { class: 'cc-pay-amount' },
+          h('b', null, cedis(p.amount, p.currency)),
+          h('span', { class: `pay-status ${p.status}` }, { success: 'Paid', pending: 'Waiting', failed: 'Failed', abandoned: 'Not finished' }[p.status])))));
+    } catch (err) {
+      clear(list, errorBlock(err.message, load));
+    }
+  };
+  [['success', 'Paid'], ['pending', 'Waiting'], ['failed', 'Failed'], ['all', 'All']].forEach(([k, label]) => chips.append(h('button', {
+    type: 'button', class: `chip ${k === status ? 'on' : ''}`,
+    onclick: (e) => { status = k; chips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === e.currentTarget)); load(); },
+  }, label)));
+  clear(el, head, h('section', { class: 'panel panel-pad' },
+    h('div', { class: 'panel-head' }, h('h2', null, 'Payments'), h('span', { class: 'muted' }, 'Paystack pays out to your MoMo the next working day')),
+    chips, list));
+  load();
+}
+
 async function auditLog(el) {
   clear(el, loading());
   try {
@@ -265,7 +345,13 @@ async function settings(el, me) {
   try {
     const { config } = await api.get('/api/admin/config');
     const open = h('input', { type: 'checkbox', checked: config.registrations_open === true, disabled: !me.isFounder });
-    const limit = h('input', { class: 'input', type: 'number', min: 1, max: 500, value: config.daily_analysis_limit, disabled: !me.isFounder, style: 'max-width:160px' });
+    const pp = config.plan_prices || { pro: {}, promax: {} };
+    const priceIn = (p, k) => h('input', { class: 'input', type: 'number', min: 1, max: 100000, inputmode: 'numeric', value: (pp[p] || {})[k] || '', disabled: !me.isFounder, dataset: { plan: p, period: k } });
+    const priceInputs = ['pro', 'promax'].flatMap((p) => ['week', 'month', 'quarter'].map((k) => priceIn(p, k)));
+    const priceGrid = h('div', { class: 'price-grid' },
+      h('span'), h('b', null, '1 week'), h('b', null, '1 month'), h('b', null, '3 months'),
+      h('b', null, 'Pro'), priceInputs.slice(0, 3),
+      h('b', null, 'Pro Max'), priceInputs.slice(3));
     const ann = h('input', { class: 'input', maxlength: 240, value: config.announcement || '', placeholder: 'Shown on every member dashboard. Leave empty for none.', disabled: !me.isFounder });
     const payNum = h('input', { class: 'input', type: 'tel', inputmode: 'tel', value: config.verification_pay_number || '', placeholder: '024 123 4567', disabled: !me.isFounder, style: 'max-width:260px' });
     const payName = h('input', { class: 'input', maxlength: 60, value: config.verification_pay_name || '', placeholder: 'Name on the mobile money account', disabled: !me.isFounder, style: 'max-width:340px' });
@@ -274,17 +360,21 @@ async function settings(el, me) {
       ['GHS', 'USD', 'EUR', 'GBP', 'NGN', 'KES', 'ZAR', 'XOF'].map((c) => h('option', { value: c, selected: c === (config.verification_currency || 'GHS') }, c)));
     const save = h('button', { class: 'btn btn-primary', disabled: !me.isFounder, onclick: async () => {
       try {
-        await api.put('/api/admin/config', { registrations_open: open.checked, daily_analysis_limit: Number(limit.value), announcement: ann.value, verification_pay_number: payNum.value, verification_pay_name: payName.value, verification_price: Number(vprice.value), verification_currency: vcur.value });
+        const plan_prices = { pro: {}, promax: {} };
+        priceInputs.forEach((i) => { plan_prices[i.dataset.plan][i.dataset.period] = Number(i.value); });
+        await api.put('/api/admin/config', { registrations_open: open.checked, plan_prices, announcement: ann.value, verification_pay_number: payNum.value, verification_pay_name: payName.value, verification_price: Number(vprice.value), verification_currency: vcur.value });
         toast('Settings saved', 'ok');
       } catch (err) { toast(err.message, 'error'); }
     } }, 'Save settings');
     clear(el, h('section', { class: 'panel panel-pad', style: 'max-width:640px' },
       h('div', { class: 'form' },
         h('label', { class: 'switch' }, open, h('span', null, h('b', null, 'Allow new registrations'), h('br'), h('small', { class: 'muted' }, 'When off, only existing members can sign in.'))),
-        h('label', { class: 'field' }, h('span', null, 'Analyses per member per 24 hours'), limit, h('small', null, 'Controls your AI costs. The founder account is unlimited.')),
+        h('h3', { class: 'cc-set-title' }, 'Plan prices (GH₵)'),
+        priceGrid,
+        h('small', { class: 'muted' }, 'Free: 3 trial analyses. Pro: 15 a day. Pro Max: 40 a day. You and your admins are unlimited. New prices show on the Plans page at once.'),
         h('label', { class: 'field' }, h('span', null, 'Announcement'), ann),
         h('h3', { class: 'cc-set-title' }, 'Verification'),
-        h('label', { class: 'field' }, h('span', null, 'Mobile money number that receives verification payments'), payNum, h('small', null, 'Shown to members on their Account page. Leave empty to keep verification closed.')),
+        h('label', { class: 'field' }, h('span', null, 'Mobile money number for manual verification'), payNum, h('small', null, 'Only used while Paystack is not connected. With Paystack, members pay the price below online and are verified automatically.')),
         h('label', { class: 'field' }, h('span', null, 'Name on that account'), payName),
         h('div', { class: 'form-row' },
           h('label', { class: 'field' }, h('span', null, 'Verification price'), vprice),
@@ -298,11 +388,11 @@ async function settings(el, me) {
 export function render(root, ctx) {
   const me = ctx.user;
   const body = h('div');
-  const tabs = [['members', 'Members'], ['overview', 'Overview'], ['audit', 'Audit log'], ['settings', 'Settings']];
+  const tabs = [['members', 'Members'], ['money', 'Payments'], ['overview', 'Overview'], ['audit', 'Audit log'], ['settings', 'Settings']];
   const bar = h('div', { class: 'tabs', role: 'tablist' });
   const show = (key) => {
     bar.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.key === key));
-    ({ overview, members, audit: auditLog, settings })[key](body, me);
+    ({ overview, members, money, audit: auditLog, settings })[key](body, me);
   };
   tabs.forEach(([k, label]) => bar.append(h('button', { class: 'tab', role: 'tab', dataset: { key: k }, onclick: () => show(k) }, label)));
   clear(root,

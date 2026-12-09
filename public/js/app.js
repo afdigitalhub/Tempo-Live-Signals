@@ -1,7 +1,7 @@
 import { api } from './api.js';
 import { getTheme, toggleTheme, onThemeChange } from './theme.js';
 import { mountAssistant, unmountAssistant } from './assistant.js';
-import { h, clear, icon, avatar, verifiedBadge, loading, errorBlock } from './ui.js';
+import { h, clear, icon, avatar, verifiedBadge, planBadge, loading, errorBlock } from './ui.js';
 
 const NAV = [
   { key: 'analyse', path: '/analyse', label: 'Screenshot analysis', short: 'Analyse', icon: 'analyse' },
@@ -21,6 +21,7 @@ const ROUTES = [
   { re: /^\/academy$/, page: 'academy', nav: 'academy', title: 'Academy' },
   { re: /^\/academy\/([a-z0-9-]{2,60})$/, page: 'academy', nav: 'academy', title: 'Academy', params: ['lesson'] },
   { re: /^\/account$/, page: 'account', nav: 'account', title: 'Account' },
+  { re: /^\/plans$/, page: 'plans', nav: 'plans', title: 'Plans' },
   { re: /^\/admin$/, page: 'admin', nav: 'admin', title: 'Command centre', admin: true },
 ];
 const PUBLIC = {
@@ -97,6 +98,7 @@ async function loadPage(name) {
     journal: () => import('./pages/journal.js'),
     academy: () => import('./pages/academy.js'),
     account: () => import('./pages/account.js'),
+    plans: () => import('./pages/plans.js'),
     admin: () => import('./pages/admin.js'),
   };
   return mods[name]();
@@ -109,7 +111,8 @@ function sidebar(active) {
       h('img', { src: '/icons/mark.svg', alt: '' }),
       h('span', { class: 'brand-name' }, h('b', null, 'TEMPOFX'), h('small', null, 'Live signals'))),
     h('nav', { class: 'nav-group', 'aria-label': 'Main' },
-      NAV.map((n) => h('a', { class: `nav-link ${active === n.key ? 'active' : ''}`, href: n.path, 'data-link': true, 'aria-current': active === n.key ? 'page' : null }, icon(n.icon), n.label))),
+      NAV.map((n) => h('a', { class: `nav-link ${active === n.key ? 'active' : ''}`, href: n.path, 'data-link': true, 'aria-current': active === n.key ? 'page' : null }, icon(n.icon), n.label)),
+      h('a', { class: `nav-link nav-plans ${active === 'plans' ? 'active' : ''}`, href: '/plans', 'data-link': true }, icon('crown'), u.unlimited || u.plan !== 'free' ? 'My plan' : 'Upgrade')),
     u.isAdmin
       ? h('nav', { class: 'nav-group', 'aria-label': 'Founder' },
           h('a', { class: `nav-link ${active === 'admin' ? 'active' : ''}`, href: '/admin', 'data-link': true }, icon('shield'), 'Command centre'))
@@ -118,7 +121,7 @@ function sidebar(active) {
       h('div', { class: 'install-slot' }, installButton('btn btn-primary btn-sm btn-block')),
       h('a', { class: 'me-chip', href: '/account', 'data-link': true },
         avatar(u),
-        h('span', { class: 'who' }, h('b', null, u.displayName, u.isVerified ? verifiedBadge() : null), h('small', null, u.isFounder ? 'Founder' : u.email)))));
+        h('span', { class: 'who' }, h('b', null, u.displayName, u.isVerified ? verifiedBadge() : null), h('small', null, u.isFounder ? 'Founder' : u.plan === 'promax' ? 'Pro Max member' : u.plan === 'pro' ? 'Pro member' : u.email)))));
 }
 
 function bottomNav(active) {
@@ -218,6 +221,9 @@ async function render() {
         h('span', { class: 'page-title' }, route.title),
         h('span', { class: 'spacer' }),
         h('span', { class: 'status-slot' }, servicePill()),
+        !state.user.unlimited && state.user.plan === 'free' && route.nav !== 'plans'
+          ? h('a', { class: 'top-upgrade', href: '/plans', 'data-link': true }, icon('crown'), 'Upgrade')
+          : planBadge(state.user) ? h('a', { class: 'top-plan', href: '/plans', 'data-link': true }, planBadge(state.user)) : null,
         themeButton(),
         state.user.isAdmin ? h('a', { class: `top-cc ${route.nav === 'admin' ? 'active' : ''}`, href: '/admin', 'data-link': true, 'aria-label': 'Command centre' }, icon('shield')) : null,
         h('a', { class: `top-me ${route.nav === 'account' ? 'active' : ''}`, href: '/account', 'data-link': true, 'aria-label': 'Your account' }, avatar(state.user, 'sm'))),
@@ -239,6 +245,8 @@ async function render() {
       navigate,
       setUser: (u) => {
         setUser(u);
+        const up = root.querySelector('.top-upgrade');
+        if (up && u.plan !== 'free') up.remove();
         const side = root.querySelector('.sidebar');
         if (side) side.replaceWith(sidebar(route.nav));
         const me = root.querySelector('.top-me');

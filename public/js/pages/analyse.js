@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { riskPanel } from './risk.js';
-import { h, clear, icon, toast, fmtPrice, timeAgo, dateTime, loading, errorBlock } from '../ui.js';
+import { h, clear, icon, toast, fmtPrice, timeAgo, dateTime, loading, errorBlock, upgradeCard } from '../ui.js';
 
 const ACCEPT = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -316,6 +316,17 @@ async function showUpload(root, ctx) {
     h('span', { class: 'zone-help', id: 'zone-help' }, 'PNG, JPG or WebP up to 8 MB. Any platform, any timeframe.'),
     zoneMsg);
   const errorEl = h('div', { class: 'alert alert-error', hidden: true, role: 'alert' });
+  const upsell = h('div', { hidden: true });
+  const showUpsell = (q) => {
+    upsell.hidden = false;
+    if (q.per === 'total') {
+      clear(upsell, upgradeCard('Your 3 free analyses are used', 'Pro gives you 15 analyses every day, with entry, stop loss and two targets on every signal.', 'Upgrade to Pro'));
+    } else if (q.plan === 'pro') {
+      clear(upsell, upgradeCard('Today\'s 15 analyses are used', 'Your limit refreshes over the next day. Pro Max gives you 40 analyses a day.', 'See Pro Max'));
+    } else {
+      upsell.hidden = true;
+    }
+  };
   const offline = h('div', { class: 'alert alert-info', hidden: true });
   const history = h('div', null, loading('Loading your history'));
 
@@ -335,8 +346,12 @@ async function showUpload(root, ctx) {
       const r = await api.upload('/api/analyses', blob);
       ctx.navigate(`/analyse/${r.analysis.id}`);
     } catch (err) {
-      errorEl.textContent = err.message;
-      errorEl.hidden = false;
+      if (err.details && err.details.upgrade) {
+        showUpsell({ per: err.code === 'plan_limit' ? 'total' : 'day', plan: err.details.plan });
+      } else {
+        errorEl.textContent = err.message;
+        errorEl.hidden = false;
+      }
       zoneMsg.textContent = '';
       zone.classList.remove('busy');
       busy = false;
@@ -364,7 +379,7 @@ async function showUpload(root, ctx) {
     h('div', { class: 'page-head analyse-head' },
       h('div', null, h('h1', null, 'Analyse a chart'), h('p', { class: 'lede' }, 'One screenshot is enough. You get BUY, SELL or WAIT with entry, stop loss, two targets and the evidence behind it.')),
       quotaEl),
-    h('div', { class: 'upload-area' }, offline, zone, input, errorEl),
+    h('div', { class: 'upload-area' }, offline, upsell, zone, input, errorEl),
     h('section', { class: 'panel panel-pad history' }, h('div', { class: 'panel-head' }, h('h2', null, 'Your recent analyses')), history));
 
   try {
@@ -378,8 +393,12 @@ async function showUpload(root, ctx) {
         ? 'Chart analysis is paused for a moment while TEMPOFX updates. Please try again shortly.'
         : 'Chart analysis is starting up. Uploads open in a moment.';
     }
-    quotaEl.textContent = q.limit === null ? 'Unlimited analyses' : `${q.remaining} of ${q.limit} left today`;
-    if (q.remaining === 0) quotaEl.classList.add('empty');
+    quotaEl.textContent = q.limit === null ? 'Unlimited analyses'
+      : q.per === 'total' ? `${q.remaining} of ${q.limit} free analyses left` : `${q.remaining} of ${q.limit} left today`;
+    if (q.remaining === 0) {
+      quotaEl.classList.add('empty');
+      showUpsell(q);
+    }
     clear(history, historyList(list.analyses));
   } catch (err) {
     clear(history, errorBlock(err.message));

@@ -2,6 +2,7 @@
 
 const config = require('../config');
 const db = require('../db');
+const plans = require('../lib/plans');
 const { HttpError, bad, notFound } = require('../lib/http');
 const { requireUser } = require('../lib/router');
 const { audit, UUID_RE, getConfig } = require('../lib/common');
@@ -75,14 +76,25 @@ function serialize(a) {
   };
 }
 
+// Analyses allowed by the member's plan. Failed analyses never count. Free is a fixed trial; paid plans are per 24 hours.
 async function quota(user) {
-  const limit = Number(await getConfig('daily_analysis_limit', 20)) || 20;
+  const p = plans.planOf(user);
+  const total = !p.unlimited && p.rules.analyses.per === 'total';
   const { n } = await db.one(
-    `SELECT count(*)::int AS n FROM analyses WHERE user_id = $1 AND created_at > now() - interval '24 hours' AND status <> 'failed'`,
-    [user.id]
+    `SELECT count(*)::int AS n FROM analyses WHERE user_id = $1 AND status <> 'failed' AND ($2 OR created_at > now() - interval '24 hours')`,
+    [user.id, total]
   );
-  const unlimited = user.role === 'founder';
-  return { used: n, limit: unlimited ? null : limit, remaining: unlimited ? null : Math.max(0, limit - n) };
+  if (p.unlimited) return { used: n, limit: null, remaining: null, per: 'day', plan: p.id, unlimited: true };
+  const limit = p.rules.analyses.limit;
+  return { used: n, limit, remaining: Math.max(0, limit - n), per: p.rules.analyses.per, plan: p.id, unlimited: false };
+}
+
+function limitError(q) {
+  if (q.per === 'total') {
+    return new HttpError(402, 'plan_limit', `You have used your ${q.limit} free analyses. Upgrade to Pro for 15 analyses every day.`, { upgrade: true, plan: q.plan });
+  }
+  const next = q.plan === 'pro' ? ' Pro Max gives you 40 a day.' : '';
+  return new HttpError(429, 'daily_limit', `You have used all ${q.limit} analyses for the last 24 hours. Your limit refreshes gradually over the next day.${next}`, { upgrade: q.plan === 'pro', plan: q.plan });
 }
 
 function parseHints(get) {
@@ -104,7 +116,7 @@ function register(router) {
     }
     const hints = parseHints((k) => ctx.query.get(k));
     const q = await quota(ctx.user);
-    if (q.remaining === 0) throw new HttpError(429, 'daily_limit', `You have used all ${q.limit} analyses for the last 24 hours. Your limit refreshes gradually over the next day.`);
+    if (q.remaining === 0) throw limitError(q);
     const file = await storeImage(ctx, 'analysis');
     if (file.width && file.height && (file.width < 300 || file.height < 200)) {
       await db.query('DELETE FROM files WHERE id = $1', [file.id]);
@@ -128,7 +140,7 @@ function register(router) {
     const prev = await db.one('SELECT file_id FROM analyses WHERE id = $1 AND user_id = $2', [ctx.params.id, ctx.user.id]);
     if (!prev || !prev.file_id) throw notFound('Analysis not found.');
     const q = await quota(ctx.user);
-    if (q.remaining === 0) throw new HttpError(429, 'daily_limit', `You have used all ${q.limit} analyses for the last 24 hours.`);
+    if (q.remaining === 0) throw limitError(q);
     const a = await db.one(
       `INSERT INTO analyses (user_id, file_id, user_instrument, user_timeframe, instrument, timeframe) VALUES ($1,$2,$3,$4,$3,$4) RETURNING *`,
       [ctx.user.id, prev.file_id, hints.instrument, hints.timeframe]

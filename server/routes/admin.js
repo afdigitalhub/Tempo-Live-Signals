@@ -7,6 +7,8 @@ const { requireRole } = require('../lib/router');
 const { audit, UUID_RE, str } = require('../lib/common');
 const sessions = require('../lib/sessions');
 const { createResetToken } = require('./auth');
+const plans = require('../lib/plans');
+const { publicPayment } = require('./plans');
 
 const staff = requireRole('founder', 'admin');
 const founderOnly = requireRole('founder');
@@ -18,6 +20,7 @@ function adminUser(u) {
     id: u.id, email: u.email, displayName: u.display_name, role: u.role, status: u.status, isVerified: u.is_verified,
     verifiedAt: u.verified_at, createdAt: u.created_at, lastLoginAt: u.last_login_at, lockedUntil: u.locked_until,
     avatarUrl: u.avatar_file_id ? `/api/files/${u.avatar_file_id}` : null,
+    plan: plans.planOf(u).id, planUntil: plans.planOf(u).until, hasBlueCheck: plans.hasBlueCheck(u),
     seenAt: u.seen_at, online: Boolean(u.seen_at && Date.now() - new Date(u.seen_at).getTime() < ONLINE_MS),
   };
 }
@@ -41,6 +44,10 @@ function register(router) {
         (SELECT count(*) FROM users WHERE is_verified AND role <> 'founder')::int AS verified,
         (SELECT count(*) FROM verification_requests WHERE status = 'pending')::int AS pending_verifications,
         (SELECT count(*) FROM password_help_requests WHERE handled_at IS NULL)::int AS password_help,
+        (SELECT count(*) FROM users WHERE plan = 'pro' AND plan_until > now())::int AS pro_active,
+        (SELECT count(*) FROM users WHERE plan = 'promax' AND plan_until > now())::int AS promax_active,
+        (SELECT coalesce(sum(amount), 0) FROM payments WHERE status = 'success' AND paid_at >= date_trunc('month', now()))::bigint AS revenue_month,
+        (SELECT coalesce(sum(amount), 0) FROM payments WHERE status = 'success')::bigint AS revenue_total,
         (SELECT count(*) FROM analyses)::int AS analyses,
         (SELECT count(*) FROM analyses WHERE created_at > now() - interval '24 hours')::int AS analyses_24h,
         (SELECT count(*) FROM journal_trades)::int AS trades,
@@ -57,7 +64,7 @@ function register(router) {
         round(avg(duration_ms) FILTER (WHERE status = 'completed'))::int AS avg_ms
       FROM analyses WHERE created_at > now() - interval '7 days'`);
     return {
-      counts: { users: c.users, onlineNow: c.online_now, verified: c.verified, pendingVerifications: c.pending_verifications, passwordHelp: c.password_help, newUsers7d: c.users_7d, suspended: c.suspended, active24h: c.active_24h, analyses: c.analyses, analyses24h: c.analyses_24h, journalTrades: c.trades },
+      counts: { users: c.users, onlineNow: c.online_now, verified: c.verified, pendingVerifications: c.pending_verifications, passwordHelp: c.password_help, proActive: c.pro_active, proMaxActive: c.promax_active, revenueMonth: c.revenue_month / 100, revenueTotal: c.revenue_total / 100, newUsers7d: c.users_7d, suspended: c.suspended, active24h: c.active_24h, analyses: c.analyses, analyses24h: c.analyses_24h, journalTrades: c.trades },
       analysis7d: analysisHealth,
       health: {
         version: config.version,
@@ -76,7 +83,7 @@ function register(router) {
     const size = 25;
     const like = `%${q.replace(/[\\%_]/g, (m) => '\\' + m)}%`;
     const filter = ctx.query.get('filter') || 'all';
-    if (!['all', 'online', 'verified', 'unverified', 'suspended'].includes(filter)) throw bad('Unknown filter.');
+    if (!['all', 'online', 'verified', 'unverified', 'suspended', 'paid'].includes(filter)) throw bad('Unknown filter.');
     const rows = await db.many(
       `SELECT *, count(*) OVER()::int AS total FROM users
         WHERE ($1 = '' OR email ILIKE $2 OR display_name ILIKE $2)
@@ -84,7 +91,8 @@ function register(router) {
             OR ($5 = 'online' AND seen_at > now() - ${sessions.ONLINE_WINDOW_SQL})
             OR ($5 = 'verified' AND is_verified)
             OR ($5 = 'unverified' AND NOT is_verified)
-            OR ($5 = 'suspended' AND status = 'suspended'))
+            OR ($5 = 'suspended' AND status = 'suspended')
+            OR ($5 = 'paid' AND plan <> 'free' AND plan_until > now()))
         ORDER BY (role = 'founder') DESC, (seen_at > now() - ${sessions.ONLINE_WINDOW_SQL}) DESC NULLS LAST, created_at DESC LIMIT $3 OFFSET $4`,
       [q, like, size, (page - 1) * size, filter]
     );
@@ -150,6 +158,37 @@ function register(router) {
     });
     await audit(ctx, body.decision === 'approve' ? 'admin.user_verified' : 'admin.verification_declined', { targetType: 'user', targetId: result.user_id, details: { paymentRef: result.payment_ref } });
     return { ok: true };
+  });
+
+  // Payments: every Paystack checkout, newest first. Plans switch on by themselves; this is the record.
+  router.get('/api/admin/payments', staff, async (ctx) => {
+    const status = ctx.query.get('status') || 'success';
+    if (!['success', 'pending', 'failed', 'abandoned', 'all'].includes(status)) throw bad('Unknown status.');
+    const rows = await db.many(
+      `SELECT p.*, u.display_name, u.email, u.avatar_file_id, u.id AS uid FROM payments p JOIN users u ON u.id = p.user_id
+        WHERE ($1 = 'all' OR p.status = $1) ORDER BY coalesce(p.paid_at, p.created_at) DESC LIMIT 100`, [status]);
+    return {
+      payments: rows.map((r) => ({ ...publicPayment(r), user: { id: r.uid, displayName: r.display_name, email: r.email, avatarUrl: r.avatar_file_id ? `/api/files/${r.avatar_file_id}` : null } })),
+      ready: config.services().payments.configured,
+      live: config.services().payments.live,
+    };
+  });
+
+  // The founder can give a plan (a gift, a prize, a refund made good) or end one.
+  router.post('/api/admin/users/:id/plan', founderOnly, async (ctx) => {
+    const body = await ctx.json();
+    const target = await loadTarget(ctx.params.id);
+    if (target.role === 'founder' || target.role === 'admin') throw bad('Staff accounts already have every feature.');
+    let u;
+    if (body.plan === 'free') {
+      u = await db.one("UPDATE users SET plan = 'free', plan_until = NULL, updated_at = now() WHERE id = $1 RETURNING *", [target.id]);
+    } else {
+      if (!['pro', 'promax'].includes(body.plan)) throw bad('Plan must be free, pro or promax.');
+      if (!plans.PERIODS[body.period]) throw bad('Choose 1 week, 1 month or 3 months.');
+      u = await db.one('UPDATE users SET plan = $2, plan_until = $3, updated_at = now() WHERE id = $1 RETURNING *', [target.id, body.plan, plans.extendUntil(target, body.plan, body.period)]);
+    }
+    await audit(ctx, 'admin.plan_changed', { targetType: 'user', targetId: target.id, details: { email: target.email, plan: body.plan, period: body.period || null } });
+    return { user: adminUser(u) };
   });
 
   // Password help: members who used "Forgot password" while no email service is connected.
@@ -254,6 +293,19 @@ function register(router) {
       const n = Number(body.verification_price);
       if (!Number.isInteger(n) || n < 0 || n > 10000) throw bad('Verification price must be a whole number.');
       changes.verification_price = n;
+    }
+    if ('plan_prices' in body) {
+      const v = body.plan_prices;
+      const out = {};
+      for (const p of ['pro', 'promax']) {
+        out[p] = {};
+        for (const k of Object.keys(plans.PERIODS)) {
+          const n = Number(v && v[p] && v[p][k]);
+          if (!Number.isInteger(n) || n < 1 || n > 100000) throw bad('Every plan price must be a whole number of cedis.');
+          out[p][k] = n;
+        }
+      }
+      changes.plan_prices = out;
     }
     if ('announcement' in body) {
       const v = typeof body.announcement === 'string' ? str(body.announcement, 240) : null;

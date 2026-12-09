@@ -1,11 +1,19 @@
 import { api } from '../api.js';
 import { installButton, isInstalled } from '../app.js';
 import { getTheme, setTheme } from '../theme.js';
-import { h, clear, icon, avatar, verifiedBadge, founderBadge, field, showFieldErrors, toast, timeAgo, loading, errorBlock, ACTIVITY_LABELS, activityLabel } from '../ui.js';
+import { h, clear, icon, avatar, verifiedBadge, founderBadge, planBadge, field, showFieldErrors, toast, timeAgo, loading, errorBlock, ACTIVITY_LABELS, activityLabel } from '../ui.js';
+import { startCheckout } from './plans.js';
 
 const LEVELS = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced', professional: 'Professional' };
 
 export async function render(root, ctx) {
+  // Coming back from paying for the blue check: confirm it the same way plans are confirmed.
+  const qs = new URLSearchParams(location.search);
+  const reference = qs.get('reference') || qs.get('trxref');
+  if (reference) {
+    const mod = await import('./plans.js');
+    return mod.render(root, { ...ctx, isCurrent: ctx.isCurrent });
+  }
   clear(root, loading('Loading your account'));
   let profile, activity, sess;
   try {
@@ -27,6 +35,7 @@ export async function render(root, ctx) {
         h('p', { class: 'muted' }, user.email),
         h('div', { style: 'display:flex;gap:8px;margin-top:8px;flex-wrap:wrap' },
           user.isFounder ? founderBadge() : h('span', { class: `badge-role ${user.role}` }, user.role === 'admin' ? 'Admin' : 'Member'),
+          planBadge(user),
           h('span', { class: 'badge-role' }, `Joined ${new Date(user.createdAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`))),
       h('div', { style: 'margin-left:auto;display:flex;gap:8px;flex-wrap:wrap' },
         h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => photoInput.click() }, user.avatarUrl ? 'Change photo' : 'Add photo'),
@@ -163,7 +172,21 @@ export async function render(root, ctx) {
     h('div', { class: 'panel-head' }, h('h2', null, 'Recent account activity')),
     h('div', { class: 'rows' }, activity.activity.map((a) => h('div', { class: 'row' }, h('span', { class: 'grow' }, activityLabel(a.action)), h('span', { class: 'meta' }, timeAgo(a.at))))));
 
-  // Blue check, done inside TEMPOFX: pay, submit the payment reference, the founder approves.
+  // Plan summary with a direct way to upgrade or renew.
+  const longDate = (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  const planName = user.plan === 'promax' ? 'Pro Max' : user.plan === 'pro' ? 'Pro' : 'Free';
+  const planCard = h('section', { class: `panel panel-pad plan-mini tier-${user.unlimited ? 'founder' : user.plan} span-12` },
+    h('span', { class: 'upgrade-icon' }, icon('crown')),
+    h('div', { class: 'grow' },
+      h('span', { class: 'plan-now-label' }, 'Your plan'),
+      h('h2', null, user.unlimited ? (user.isFounder ? 'Founder: every feature, no limits' : 'Admin: every feature, no limits') : planName),
+      h('p', { class: 'muted' }, user.unlimited ? 'Members see Free, Pro and Pro Max on the Plans page.'
+        : user.plan === 'free' ? '3 trial analyses, Academy Module 1 and the Assistant. Upgrade for daily signals and the full Academy.'
+          : `Active until ${longDate(user.planUntil)}. Renewing adds time on top.`)),
+    h('a', { class: `btn ${user.plan === 'free' && !user.unlimited ? 'btn-gold' : 'btn-ghost'} btn-sm`, href: '/plans', 'data-link': true },
+      user.unlimited ? 'View plans' : user.plan === 'free' ? 'Upgrade' : 'Manage plan'));
+
+  // Blue check, done inside TEMPOFX: pay online and it switches on by itself (or the manual mobile money route).
   let verifyCard = null;
   if (!user.isVerified && !user.isFounder) {
     const body = h('div', { class: 'verify-body' }, loading(''));
@@ -184,6 +207,13 @@ export async function render(root, ctx) {
           h('span', { class: 'spin-dot' }),
           h('div', null, h('b', null, 'Your request is being reviewed'),
             h('p', null, `Payment reference ${r.paymentRef}, sent ${timeAgo(r.createdAt)}. Your blue check appears here as soon as the payment is confirmed.`))));
+      }
+      if (v.payOnline) {
+        const pay = h('button', { class: 'btn btn-primary', type: 'button' }, `Pay ${money(v)} and get verified`);
+        pay.addEventListener('click', () => startCheckout('verify', null, pay));
+        return clear(body,
+          h('p', { class: 'muted' }, 'Pay with mobile money or any card. Your blue check appears the moment the payment goes through.'),
+          h('div', { class: 'form-actions' }, pay));
       }
       if (!v.payTo.number) return clear(body, h('p', { class: 'muted' }, 'Verification opens soon. Check back here.'));
       const payer = h('input', { class: 'input', maxlength: 60, autocomplete: 'name', placeholder: 'Name on the account you paid from' });
@@ -219,6 +249,7 @@ export async function render(root, ctx) {
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Account'), h('p', { class: 'lede' }, 'Your profile, security and devices.'))),
     h('div', { class: 'dash' },
       head,
+      planCard,
       verifyCard,
       h('section', { class: 'panel panel-pad span-7' }, h('div', { class: 'panel-head' }, h('h2', null, 'Profile')), profileForm),
       h('div', { class: 'span-5', style: 'display:grid;gap:18px;align-content:start' },

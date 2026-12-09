@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const config = require('../config');
 const db = require('../db');
+const plans = require('../lib/plans');
 const { HttpError, bad, notFound } = require('../lib/http');
 const { requireUser } = require('../lib/router');
 const { limiter } = require('../lib/security');
@@ -167,6 +168,7 @@ async function saveBatch(ctx, items) {
 function register(router) {
   router.post('/api/account-sync', requireUser, async (ctx) => {
     if (!config.services().ai.configured) throw new HttpError(503, 'engine_offline', 'The reading engine is not connected yet.');
+    if (!plans.atLeast(ctx.user, 'pro')) throw new HttpError(402, 'plan_required', 'The MT5 account dashboard is part of Pro and Pro Max.', { upgrade: true });
     limiter.hit(`account-sync:${ctx.user.id}`, 40, 24 * 60 * 60 * 1000);
     const file = await storeImage(ctx, 'account');
     const img = await db.one('SELECT data, mime FROM files WHERE id = $1', [file.id]);

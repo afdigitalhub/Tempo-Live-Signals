@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { mountAccount } from './account-panel.js';
 import { founderLine } from '../assistant.js';
-import { h, clear, icon, fmtMoney, timeAgo, loading, errorBlock, founderBadge, verifiedBadge, toast } from '../ui.js';
+import { h, clear, icon, fmtMoney, timeAgo, loading, errorBlock, founderBadge, verifiedBadge, toast, planBadge } from '../ui.js';
 
 function equityChart(points) {
   const W = 800, H = 200, padT = 16, padB = 18;
@@ -108,14 +108,28 @@ export async function render(root, ctx) {
   clear(root,
     h('div', { class: 'page-head' },
       h('div', null,
-        h('div', { class: 'hello' }, h('h1', null, `Hello, ${u.displayName.split(' ')[0]}`), u.isFounder && u.isVerified ? founderBadge() : u.isVerified ? verifiedBadge() : null),
+        h('div', { class: 'hello' }, h('h1', null, `Hello, ${u.displayName.split(' ')[0]}`), u.isFounder && u.isVerified ? founderBadge() : u.isVerified ? verifiedBadge() : null, planBadge(u)),
         h('p', { class: 'lede' }, 'Your account, performance, analyses and results in one place. Every figure comes from your own records.'))),
     d.announcement ? h('div', { class: 'announcement' }, icon('info'), h('span', null, d.announcement)) : null,
+    planReminder(u),
     u.avatarUrl ? null : photoPrompt(ctx),
     u.isFounder ? null : founderSlot(),
     h('div', { class: 'dash' }, brokerSlot, mainSlot));
   // Exness account: free screenshot sync (or live data if a live connection exists).
-  return mountAccount(brokerSlot, { onChange: refreshMain });
+  return mountAccount(brokerSlot, { onChange: refreshMain, user: ctx.user });
+}
+
+// A gentle note when a paid plan ends within 3 days (plans never renew by themselves).
+function planReminder(u) {
+  if (u.unlimited || !u.planUntil || u.plan === 'free') return null;
+  const days = Math.ceil((new Date(u.planUntil).getTime() - Date.now()) / 86400000);
+  if (days > 3) return null;
+  const name = u.plan === 'promax' ? 'Pro Max' : 'Pro';
+  return h('div', { class: 'upgrade-card renew' },
+    h('span', { class: 'upgrade-icon' }, icon('crown')),
+    h('div', { class: 'grow' }, h('b', null, days <= 1 ? `Your ${name} plan ends today` : `Your ${name} plan ends in ${days} days`),
+      h('p', null, 'Renew now and the new time is added on top. Nothing is lost.')),
+    h('a', { class: 'btn btn-gold btn-sm', href: '/plans', 'data-link': true }, `Renew ${name}`));
 }
 
 // One tap to add a profile photo, shown until the member has one.

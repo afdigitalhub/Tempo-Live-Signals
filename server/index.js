@@ -22,6 +22,7 @@ require('./routes/journal').register(router);
 require('./routes/account-sync').register(router);
 require('./routes/academy').register(router);
 require('./routes/assistant').register(router);
+require('./routes/plans').register(router);
 require('./routes/admin').register(router);
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -101,7 +102,8 @@ async function handleApi(req, res, url, ctxBase) {
   if (!found) throw new HttpError(404, 'not_found', 'Not found.');
   if (found.methodNotAllowed) throw new HttpError(405, 'method_not_allowed', 'Method not allowed.');
 
-  checkCsrf(req);
+  // Paystack's server calls the webhook directly; it is protected by its signature instead.
+  if (url.pathname !== '/api/paystack/webhook') checkCsrf(req);
   limiter.hit(`api:${ctxBase.ip}`, 600, 60 * 1000);
 
   const cookies = parseCookies(req.headers.cookie);
@@ -200,6 +202,9 @@ function start() {
     console.error(JSON.stringify({ level: 'fatal', msg: 'Configuration problem', problems }));
     process.exit(1);
   }
+  setInterval(() => {
+    require('./routes/plans').reconcilePending().catch((err) => console.error(JSON.stringify({ level: 'error', msg: 'reconcilePending failed', error: err.message })));
+  }, 3 * 60 * 1000).unref();
   require('./routes/analyses').recoverStale().catch((err) => console.error(JSON.stringify({ level: 'error', msg: 'recoverStale failed', error: err.message })));
   return new Promise((resolve) => {
     server.listen(config.port, () => {

@@ -59,6 +59,8 @@ const ICONS = {
   trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
   edit: '<path d="M5 19h4L19 9l-4-4L5 15z"/>',
   back: '<path d="M15 6l-6 6 6 6"/>',
+  crown: '<path d="M4 8l4 3.5L12 5l4 6.5L20 8l-1.6 10H5.6z"/><path d="M6 21h12"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
 };
 
 export function icon(name, cls = '') {
@@ -76,6 +78,20 @@ export function verifiedBadge() {
 
 export function founderBadge() {
   return h('span', { class: 'badge-founder', title: 'Verified founder of TEMPOFX LIVE SIGNALS' }, verifiedBadge(), 'Founder');
+}
+
+// The member's plan as a small badge: Pro, Pro Max (gold) or nothing for Free.
+export function planBadge(user) {
+  if (!user || user.unlimited || !user.plan || user.plan === 'free') return null;
+  return h('span', { class: `badge-plan ${user.plan}` }, icon('crown'), user.plan === 'promax' ? 'Pro Max' : 'Pro');
+}
+
+// A clear next step when something needs a paid plan.
+export function upgradeCard(title, text, cta = 'See plans') {
+  return h('div', { class: 'upgrade-card' },
+    h('span', { class: 'upgrade-icon' }, icon('crown')),
+    h('div', { class: 'grow' }, h('b', null, title), h('p', null, text)),
+    h('a', { class: 'btn btn-gold btn-sm', href: '/plans', 'data-link': true }, cta));
 }
 
 export function nameWithBadge(user) {
@@ -193,6 +209,9 @@ export const ACTIVITY_LABELS = {
   'journal.trade_updated': 'Journal trade updated',
   'journal.trade_deleted': 'Journal trade deleted',
   'profile.blocked_fields': 'Profile change refused',
+  'plan.checkout_started': 'Opened checkout',
+  'plan.activated': 'Payment received, plan switched on',
+  'admin.plan_changed': 'Member plan changed',
 };
 // Any action without a label still reads as words, never as code.
 export function activityLabel(action) {

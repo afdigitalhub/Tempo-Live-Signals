@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { h, clear, icon, toast, fmtPrice, timeAgo } from '../ui.js';
+import { h, clear, icon, toast, fmtPrice, timeAgo, upgradeCard } from '../ui.js';
 import { mountBroker } from './broker-panel.js';
 
 const ACCEPT = ['image/png', 'image/jpeg', 'image/webp'];
@@ -113,8 +113,11 @@ function confirmSheet(snaps, onSaved) {
 }
 
 const MAX_FILES = 5;
+// The MT5 dashboard is part of Pro and Pro Max. Free members see what it does and how to unlock it.
+let locked = false;
 
 function uploadButton(onDone, label = 'Update from MT5 screenshots', cls = 'btn btn-primary') {
+  if (locked) return h('a', { class: cls.replace('btn-primary', 'btn-gold'), href: '/plans', 'data-link': true }, icon('crown'), 'Unlock with Pro');
   const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/*', multiple: true, hidden: true });
   const text = h('span', null, label);
   const btn = h('button', { class: cls, type: 'button', onclick: () => input.click() }, icon('upload'), text);
@@ -161,12 +164,16 @@ function uploadButton(onDone, label = 'Update from MT5 screenshots', cls = 'btn 
 function emptyCard(onDone) {
   return h('section', { class: 'panel panel-pad span-12 sync-empty' },
     h('div', { class: 'panel-head' }, h('h2', null, 'Your Exness account')),
-    h('p', { class: 'muted' }, 'Show your real balance, running trades, deposits and withdrawals here. It is free and takes one screenshot.'),
+    h('p', { class: 'muted' }, locked
+      ? 'See your real balance, running trades, deposits and withdrawals here, read straight from your MT5 screenshots. Included in Pro and Pro Max.'
+      : 'Show your real balance, running trades, deposits and withdrawals here. It takes one screenshot.'),
     h('ol', { class: 'sync-steps' },
       h('li', null, h('b', null, 'Balance and running trades: '), 'in the MT5 app tap ', h('b', null, 'Trade'), ' and take a screenshot.'),
       h('li', null, h('b', null, 'Closed trades, deposits, withdrawals: '), 'tap ', h('b', null, 'History'), ' and take screenshots (scroll for more trades).'),
       h('li', null, 'Tap the button below and choose ', h('b', null, 'up to 5 screenshots'), ' at once.')),
-    h('div', { style: 'margin-top:16px' }, uploadButton(onDone)));
+    h('div', { style: 'margin-top:16px' }, locked
+      ? upgradeCard('MT5 dashboard is a Pro feature', 'Upgrade to read your Exness account from screenshots, up to 5 at once.', 'Unlock with Pro')
+      : uploadButton(onDone)));
 }
 
 function accountView(latest, onDone) {
@@ -217,7 +224,8 @@ function accountView(latest, onDone) {
 }
 
 // The dashboard's account area: live MetaApi data if a live connection exists, otherwise the free screenshot sync.
-export async function mountAccount(slot, { onChange } = {}) {
+export async function mountAccount(slot, { onChange, user } = {}) {
+  locked = Boolean(user && !user.unlimited && user.plan === 'free');
   let info = null;
   try { info = await api.get('/api/broker'); } catch { /* not available */ }
   if (info && info.available && info.account && info.account.connectionStatus === 'CONNECTED') {

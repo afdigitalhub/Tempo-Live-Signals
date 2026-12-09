@@ -40,8 +40,9 @@ function register(router) {
     const last = await db.one('SELECT id, status, payment_ref, note, created_at, decided_at FROM verification_requests WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1', [userId]);
     return {
       price: c.verification_price ?? 120,
-      currency: c.verification_currency || 'GHS',
+      currency: require('../config').services().payments.configured ? 'GHS' : c.verification_currency || 'GHS',
       payTo: { number: c.verification_pay_number || '', name: c.verification_pay_name || '' },
+      payOnline: require('../config').services().payments.configured,
       request: last ? { id: last.id, status: last.status, paymentRef: last.payment_ref, note: last.note, createdAt: last.created_at, decidedAt: last.decided_at } : null,
     };
   }

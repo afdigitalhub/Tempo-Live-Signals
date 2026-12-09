@@ -1,0 +1,251 @@
+'use strict';
+
+// Plans and automatic payments. A stand-in Paystack server plays the real one, so no real money moves.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('http');
+const crypto = require('crypto');
+const { Client } = require('pg');
+const { resetDatabase, startServer, client, TEST_DB } = require('./helpers');
+
+const PW = 'StrongPass2026';
+const SECRET = 'sk_test_tempofx_stand_in_key';
+const DAY = 86400000;
+
+// ---------- Stand-in Paystack ----------
+const paystack = { inits: [], tx: {}, auth: new Set() };
+let fake;
+function startFake() {
+  const server = http.createServer((req, res) => {
+    paystack.auth.add(req.headers.authorization);
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
+      if (req.method === 'POST' && req.url === '/transaction/initialize') {
+        const b = JSON.parse(body);
+        paystack.inits.push(b);
+        paystack.tx[b.reference] = { status: 'ongoing', amount: b.amount, currency: b.currency };
+        return send(200, { status: true, data: { authorization_url: `https://checkout.paystack.test/${b.reference}`, access_code: 'ac', reference: b.reference } });
+      }
+      const m = /^\/transaction\/verify\/([A-Z0-9]+)$/.exec(req.url);
+      if (req.method === 'GET' && m) {
+        const t = paystack.tx[m[1]];
+        if (!t) return send(404, { status: false, message: 'Transaction reference not found' });
+        return send(200, { status: true, data: { reference: m[1], channel: 'mobile_money', paid_at: new Date().toISOString(), gateway_response: t.status === 'failed' ? 'Declined' : 'Approved', ...t } });
+      }
+      send(404, { status: false, message: 'not found' });
+    });
+  });
+  return new Promise((resolve) => server.listen(0, () => resolve(server)));
+}
+
+let srv;
+let founder;
+let ama;
+let amaId;
+let kojo;
+let kojoId;
+let db;
+
+const sign = (raw) => crypto.createHmac('sha512', SECRET).update(raw).digest('hex');
+async function webhook(event) {
+  const raw = JSON.stringify(event);
+  const res = await fetch(`${srv.base}/api/paystack/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-paystack-signature': sign(raw) }, body: raw });
+  return res.status;
+}
+async function checkout(c, plan, period) {
+  const r = await c.post('/api/plans/checkout', { plan, period });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  return r.data.reference;
+}
+const me = async (c) => (await c.get('/api/auth/me')).data.user;
+
+test.before(async () => {
+  resetDatabase();
+  fake = await startFake();
+  srv = await startServer({ PAYSTACK_SECRET_KEY: SECRET, PAYSTACK_TEST_BASE_URL: `http://127.0.0.1:${fake.address().port}` });
+  founder = client(srv.base);
+  ama = client(srv.base);
+  kojo = client(srv.base);
+  await founder.post('/api/auth/register', { displayName: 'TEMPOFX', email: 'founder@tempofx.test', password: PW });
+  amaId = (await ama.post('/api/auth/register', { displayName: 'Ama Trader', email: 'ama@test.dev', password: PW })).data.user.id;
+  kojoId = (await kojo.post('/api/auth/register', { displayName: 'Kojo Pips', email: 'kojo@test.dev', password: PW })).data.user.id;
+  db = new Client({ connectionString: TEST_DB });
+  await db.connect();
+});
+test.after(async () => {
+  if (db) await db.end();
+  if (srv) await srv.stop();
+  if (fake) fake.close();
+});
+
+test('new members start on Free and see all three plans with prices', async () => {
+  const u = await me(ama);
+  assert.equal(u.plan, 'free');
+  assert.equal(u.planUntil, null);
+  const r = await ama.get('/api/plans');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data.plans.map((p) => p.id), ['free', 'pro', 'promax']);
+  assert.deepEqual(r.data.plans[1].prices, { week: 30, month: 100, quarter: 250 });
+  assert.equal(r.data.currency, 'GHS');
+  assert.equal(r.data.payments.ready, true);
+  assert.equal(r.data.current.plan, 'free');
+});
+
+test('Free gives 3 analyses in total; the 4th asks to upgrade', async () => {
+  const q = (await ama.get('/api/analyses/quota')).data;
+  assert.deepEqual([q.limit, q.remaining, q.per], [3, 3, 'total']);
+  for (let i = 0; i < 3; i++) {
+    await db.query("INSERT INTO analyses (user_id, status, created_at) VALUES ($1, 'completed', now() - interval '3 days')", [amaId]);
+  }
+  await db.query("INSERT INTO analyses (user_id, status) VALUES ($1, 'failed')", [amaId]);
+  assert.equal((await ama.get('/api/analyses/quota')).data.remaining, 0, 'old analyses count for Free; failed ones never do');
+  const blocked = await ama.upload('/api/analyses', Buffer.from('x'), 'image/png');
+  assert.equal(blocked.status, 402);
+  assert.equal(blocked.data.error.code, 'plan_limit');
+  assert.equal(blocked.data.error.details.upgrade, true);
+});
+
+test('Free members cannot use the MT5 dashboard', async () => {
+  const r = await ama.upload('/api/account-sync', Buffer.from('x'), 'image/png');
+  assert.equal(r.status, 402);
+  assert.equal(r.data.error.code, 'plan_required');
+});
+
+test('paying switches Pro on automatically, once, for the right time', async () => {
+  const ref = await checkout(ama, 'pro', 'month');
+  const init = paystack.inits.at(-1);
+  assert.equal(init.amount, 10000, 'GH₵100 in pesewas');
+  assert.equal(init.currency, 'GHS');
+  assert.equal(init.email, 'ama@test.dev');
+  assert.deepEqual(init.channels, ['mobile_money', 'card']);
+  assert.match(init.callback_url, /\/plans$/);
+  assert.ok(paystack.auth.has(`Bearer ${SECRET}`), 'the secret key is only sent to Paystack');
+
+  // Not paid yet: nothing changes.
+  let v = await ama.post('/api/plans/verify', { reference: ref });
+  assert.equal(v.data.payment.status, 'pending');
+  assert.equal(v.data.user.plan, 'free');
+
+  // Paid.
+  paystack.tx[ref].status = 'success';
+  v = await ama.post('/api/plans/verify', { reference: ref });
+  assert.equal(v.data.payment.status, 'success');
+  assert.equal(v.data.user.plan, 'pro');
+  const until = new Date(v.data.user.planUntil).getTime();
+  assert.ok(Math.abs(until - (Date.now() + 30 * DAY)) < 60000, 'one month from now');
+
+  // Coming back again, or Paystack's webhook arriving too, never adds the month twice.
+  await ama.post('/api/plans/verify', { reference: ref });
+  assert.equal(await webhook({ event: 'charge.success', data: { reference: ref } }), 200);
+  assert.equal(new Date((await me(ama)).planUntil).getTime(), until);
+
+  const q = (await ama.get('/api/analyses/quota')).data;
+  assert.deepEqual([q.limit, q.per, q.plan], [15, 'day', 'pro']);
+  assert.equal(q.remaining, 15, 'old trial analyses are outside the last 24 hours');
+  assert.notEqual((await ama.upload('/api/account-sync', Buffer.from('x'), 'image/png')).status, 402, 'MT5 dashboard is open on Pro');
+});
+
+test('renewing adds the new time on top of what is left', async () => {
+  const before = new Date((await me(ama)).planUntil).getTime();
+  const ref = await checkout(ama, 'pro', 'week');
+  paystack.tx[ref].status = 'success';
+  await ama.post('/api/plans/verify', { reference: ref });
+  const after = new Date((await me(ama)).planUntil).getTime();
+  assert.ok(Math.abs(after - (before + 7 * DAY)) < 1000);
+});
+
+test('a payment of the wrong amount never switches a plan on', async () => {
+  const ref = await checkout(kojo, 'promax', 'month');
+  paystack.tx[ref] = { status: 'success', amount: 100, currency: 'GHS' };
+  const v = await kojo.post('/api/plans/verify', { reference: ref });
+  assert.equal(v.data.payment.status, 'failed');
+  assert.equal(v.data.user.plan, 'free');
+});
+
+test('the signed Paystack webhook switches Pro Max on even if the member never comes back', async () => {
+  const ref = await checkout(kojo, 'promax', 'quarter');
+  assert.equal(paystack.inits.at(-1).amount, 50000);
+  paystack.tx[ref].status = 'success';
+
+  // Forged calls are refused.
+  const raw = JSON.stringify({ event: 'charge.success', data: { reference: ref } });
+  const forged = await fetch(`${srv.base}/api/paystack/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-paystack-signature': 'a'.repeat(128) }, body: raw });
+  assert.equal(forged.status, 401);
+  assert.equal((await me(kojo)).plan, 'free');
+
+  assert.equal(await webhook({ event: 'charge.success', data: { reference: ref } }), 200);
+  const u = await me(kojo);
+  assert.equal(u.plan, 'promax');
+  assert.equal(u.isVerified, true, 'Pro Max carries the blue check while active');
+  assert.equal((await kojo.get('/api/analyses/quota')).data.limit, 40);
+
+  // While on Pro Max, buying the lower Pro plan is refused.
+  const down = await kojo.post('/api/plans/checkout', { plan: 'pro', period: 'month' });
+  assert.equal(down.status, 400);
+});
+
+test('the blue check can be bought online and switches on by itself', async () => {
+  const efua = client(srv.base);
+  await efua.post('/api/auth/register', { displayName: 'Efua Charts', email: 'efua@test.dev', password: PW });
+  const info = (await efua.get('/api/verification')).data;
+  assert.equal(info.payOnline, true);
+  const ref = await checkout(efua, 'verify');
+  assert.equal(paystack.inits.at(-1).amount, 12000);
+  assert.match(paystack.inits.at(-1).callback_url, /\/account$/);
+  paystack.tx[ref].status = 'success';
+  const v = await efua.post('/api/plans/verify', { reference: ref });
+  assert.equal(v.data.user.isVerified, true);
+  assert.equal(v.data.user.plan, 'free');
+  assert.equal((await efua.post('/api/plans/checkout', { plan: 'verify' })).status, 400, 'cannot pay twice');
+});
+
+test('members only see their own payments', async () => {
+  const mine = (await ama.get('/api/plans')).data.history;
+  assert.ok(mine.length >= 2);
+  const ref = mine[0].reference;
+  assert.equal((await kojo.post('/api/plans/verify', { reference: ref })).status, 404);
+});
+
+test('the founder is unlimited, sees every payment and can give or end a plan', async () => {
+  const f = await me(founder);
+  assert.equal(f.unlimited, true);
+  assert.equal((await founder.get('/api/analyses/quota')).data.limit, null);
+  assert.equal((await founder.post('/api/plans/checkout', { plan: 'pro', period: 'month' })).status, 400);
+
+  const pays = (await founder.get('/api/admin/payments')).data;
+  assert.equal(pays.ready, true);
+  assert.equal(pays.live, false);
+  assert.ok(pays.payments.every((p) => p.status === 'success'));
+  assert.ok(pays.payments.some((p) => p.user.email === 'kojo@test.dev' && p.plan === 'promax'));
+
+  const o = (await founder.get('/api/admin/overview')).data.counts;
+  assert.equal(o.proActive, 1);
+  assert.equal(o.proMaxActive, 1);
+  assert.equal(o.revenueTotal, 100 + 30 + 500 + 120);
+
+  assert.equal((await ama.post(`/api/admin/users/${kojoId}/plan`, { plan: 'free' })).status, 403, 'members cannot change plans');
+  const gift = await founder.post(`/api/admin/users/${amaId}/plan`, { plan: 'promax', period: 'week' });
+  assert.equal(gift.status, 200);
+  assert.equal(gift.data.user.plan, 'promax');
+  const end = await founder.post(`/api/admin/users/${amaId}/plan`, { plan: 'free' });
+  assert.equal(end.data.user.plan, 'free');
+  assert.equal((await me(ama)).plan, 'free');
+  assert.ok((await founder.get('/api/admin/users?filter=paid')).data.users.every((u) => u.plan !== 'free'));
+});
+
+test('plans end by themselves when their time is up', async () => {
+  await db.query("UPDATE users SET plan_until = now() - interval '1 minute' WHERE id = $1", [kojoId]);
+  const u = await me(kojo);
+  assert.equal(u.plan, 'free');
+  assert.equal(u.isVerified, false, 'the Pro Max blue check ends with the plan');
+});
+
+test('the founder sets plan prices; bad prices are refused', async () => {
+  assert.equal((await founder.put('/api/admin/config', { plan_prices: { pro: { week: 25, month: 90, quarter: 240 }, promax: { week: 50, month: 180, quarter: 450 } } })).status, 200);
+  assert.deepEqual((await ama.get('/api/plans')).data.plans[2].prices, { week: 50, month: 180, quarter: 450 });
+  assert.equal((await founder.put('/api/admin/config', { plan_prices: { pro: { week: 0, month: 90, quarter: 240 }, promax: { week: 50, month: 180, quarter: 450 } } })).status, 400);
+  assert.equal((await ama.put('/api/admin/config', { plan_prices: {} })).status, 403);
+});

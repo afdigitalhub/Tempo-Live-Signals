@@ -1,6 +1,6 @@
 // TEMPOFX Academy: short lessons, candle diagrams, quick checks, progress saved per member.
 import { api } from '../api.js';
-import { h, clear, icon, toast, loading, errorBlock } from '../ui.js';
+import { h, clear, icon, toast, loading, errorBlock, upgradeCard } from '../ui.js';
 import { MODULES, LESSONS, lessonById } from '../academy/lessons.js';
 import { FIGS } from '../academy/figures.js';
 
@@ -54,11 +54,14 @@ function block(b) {
 }
 
 const moduleNumber = (m) => MODULES.indexOf(m) + 1;
+// Free members get Module 1; Pro and Pro Max get every module.
+const isLocked = (user, m) => Boolean(user && !user.unlimited && user.plan === 'free' && MODULES.indexOf(m) > 0);
 
 function overview(root, ctx, done) {
   const total = LESSONS.length;
   const finished = LESSONS.filter((l) => done.has(l.id)).length;
   const next = LESSONS.find((l) => !done.has(l.id));
+  const nextLocked = next && isLocked(ctx.user, next.module);
   const bar = h('span', { class: 'ac-bar-fill' });
   bar.style.width = `${Math.round((finished / total) * 100)}%`;
 
@@ -72,24 +75,37 @@ function overview(root, ctx, done) {
         h('b', null, finished === total ? 'You finished the Academy' : finished ? `${finished} of ${total} lessons done` : `${total} lessons, about ${LESSONS.reduce((n, l) => n + l.minutes, 0)} minutes`),
         h('span', { class: 'muted' }, next ? `Next: ${next.title}` : 'Use what you learned on your next chart.')),
       h('div', { class: 'ac-bar' }, bar),
-      h('a', { class: 'btn btn-primary', href: next ? `/academy/${next.id}` : '/analyse', 'data-link': true }, next ? (finished ? 'Continue' : 'Start learning') : 'Analyse a chart')),
+      nextLocked
+        ? h('a', { class: 'btn btn-gold', href: '/plans', 'data-link': true }, icon('crown'), 'Unlock every module')
+        : h('a', { class: 'btn btn-primary', href: next ? `/academy/${next.id}` : '/analyse', 'data-link': true }, next ? (finished ? 'Continue' : 'Start learning') : 'Analyse a chart')),
     h('div', { class: 'ac-modules' },
       MODULES.map((m) => {
         const left = m.lessons.filter((l) => !done.has(l.id)).length;
-        return h('section', { class: 'panel ac-module' },
+        const locked = isLocked(ctx.user, m);
+        return h('section', { class: `panel ac-module ${locked ? 'locked' : ''}` },
           h('header', { class: 'ac-module-head' },
             h('span', { class: 'ac-module-num' }, String(moduleNumber(m))),
             h('div', null, h('h2', null, m.title), h('p', { class: 'muted' }, m.summary)),
-            h('span', { class: `ac-module-state ${left ? '' : 'done'}` }, left ? `${m.lessons.length - left}/${m.lessons.length}` : icon('check'))),
+            locked
+              ? h('span', { class: 'ac-module-state lock', title: 'Pro and Pro Max' }, icon('lock'))
+              : h('span', { class: `ac-module-state ${left ? '' : 'done'}` }, left ? `${m.lessons.length - left}/${m.lessons.length}` : icon('check'))),
           h('div', { class: 'ac-lessons' },
-            m.lessons.map((l) => h('a', { class: `ac-lesson ${done.has(l.id) ? 'done' : ''}`, href: `/academy/${l.id}`, 'data-link': true },
-              h('span', { class: 'ac-tick' }, done.has(l.id) ? icon('check') : null),
+            m.lessons.map((l) => h('a', { class: `ac-lesson ${done.has(l.id) ? 'done' : ''}`, href: locked ? '/plans' : `/academy/${l.id}`, 'data-link': true },
+              h('span', { class: 'ac-tick' }, locked ? icon('lock') : done.has(l.id) ? icon('check') : null),
               h('span', { class: 'ac-lesson-title' }, l.title),
               h('span', { class: 'ac-min' }, `${l.minutes} min`)))));
       })));
 }
 
 function lessonPage(root, ctx, done, lesson) {
+  if (isLocked(ctx.user, lesson.module)) {
+    clear(root, h('article', { class: 'ac-lesson-page' },
+      h('a', { class: 'back-link', href: '/academy', 'data-link': true }, icon('back'), 'Academy'),
+      h('p', { class: 'ac-kicker' }, `Module ${moduleNumber(lesson.module)}: ${lesson.module.title}`),
+      h('h1', null, lesson.title),
+      upgradeCard('This lesson is part of Pro', 'Free includes Module 1. Pro and Pro Max open every module of the TEMPOFX Academy.', 'Unlock every module')));
+    return;
+  }
   const idx = LESSONS.indexOf(lessonById(lesson.id));
   const prev = LESSONS[idx - 1];
   const next = LESSONS[idx + 1];

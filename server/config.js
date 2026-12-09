@@ -39,6 +39,12 @@ const config = {
     // Only the automated tests may point these at a stand-in server.
     testBaseUrl: env === 'test' ? clean(process.env.METAAPI_TEST_BASE_URL) : '',
   },
+  // Online payments (MoMo and cards) through Paystack. The secret key stays on the server.
+  paystack: {
+    secretKey: clean(process.env.PAYSTACK_SECRET_KEY),
+    // Only the automated tests may point this at a stand-in server.
+    testBaseUrl: env === 'test' ? clean(process.env.PAYSTACK_TEST_BASE_URL) : '',
+  },
   marketData: {
     provider: clean(process.env.MARKET_DATA_PROVIDER),
     apiKey: clean(process.env.MARKET_DATA_API_KEY),
@@ -84,6 +90,11 @@ const config = {
 config.services = function services() {
   return {
     email: { configured: Boolean(config.email.resendApiKey && config.email.from) },
+    payments: {
+      configured: Boolean(config.paystack.secretKey),
+      live: config.paystack.secretKey.startsWith('sk_live_'),
+      provider: config.paystack.secretKey ? 'Paystack' : null,
+    },
     broker: { configured: Boolean(config.metaapi.token), provider: config.metaapi.token ? 'MetaApi' : null },
     marketData: {
       configured: Boolean(config.marketData.provider && config.marketData.apiKey),

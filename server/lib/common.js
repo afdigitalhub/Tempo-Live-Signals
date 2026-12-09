@@ -1,6 +1,7 @@
 'use strict';
 
 const db = require('../db');
+const plans = require('./plans');
 
 async function audit(ctx, action, { targetType = null, targetId = null, details = {}, actorId } = {}) {
   try {
@@ -22,7 +23,10 @@ function publicUser(u) {
     role: u.role,
     isFounder: u.role === 'founder',
     isAdmin: u.role === 'founder' || u.role === 'admin',
-    isVerified: u.is_verified,
+    isVerified: plans.hasBlueCheck(u),
+    plan: plans.planOf(u).id,
+    planUntil: plans.planOf(u).until,
+    unlimited: plans.isStaff(u),
     timezone: u.timezone,
     baseCurrency: u.base_currency,
     defaultRiskPct: u.default_risk_pct,

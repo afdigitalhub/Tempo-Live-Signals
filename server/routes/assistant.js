@@ -1,5 +1,7 @@
 'use strict';
 
+const plans = require('../lib/plans');
+
 // The TEMPOFX Assistant (members' questions about the app and trading basics) and the founder's public status.
 
 const db = require('../db');
@@ -28,6 +30,7 @@ What TEMPOFX does (use these exact screen names):
 - Journal: every trade with notes, emotions and mistakes, statistics and CSV export. Closed trades from MT5 screenshots are added automatically.
 - Academy: 21 short lessons in 6 modules (candlesticks, patterns, market structure, timeframes, strategies, money management) with quick quizzes.
 - Account (photo at the top right on phones): profile photo, name, password, devices, Dark or Light appearance, and "Get the blue check": the member sends the verification fee by mobile money to the number shown there, enters the payer name and transaction ID in the app, and the founder approves it.
+- Plans (Account, then "Plans", or the Upgrade button): Free gives 3 chart analyses to try TEMPOFX, Academy Module 1 and 10 Assistant messages a day. Pro gives 15 analyses every day, the full Academy, the MT5 account dashboard and the Assistant without a daily cap. Pro Max gives 40 analyses a day, everything in Pro, and the blue check while the plan is active. Plans come in 1 week, 1 month or 3 months, with prices shown on the Plans page. Members pay inside TEMPOFX with mobile money (MTN, Telecel, AirtelTigo) or any Visa or Mastercard through Paystack, and the plan switches on automatically within seconds. Time left on the same plan is kept when renewing. Plans end on their own; nothing renews without the member paying again.
 - The app can be installed on a phone or laptop from the browser (Install button, or Add to Home Screen on iPhone).
 - The founder of TEMPOFX is shown with a blue check and the Founder badge.
 
@@ -40,13 +43,21 @@ Limits:
 
 function register(router) {
   router.post('/api/assistant', requireUser, async (ctx) => {
-    limiter.hit(`assistant:${ctx.user.id}`, 40, 60 * 60 * 1000);
     const body = await ctx.json();
     const list = Array.isArray(body.messages) ? body.messages : [];
     if (!list.length || list.length > 20) throw bad('Send between 1 and 20 messages.');
     const messages = list.map((m) => ({ role: m && m.role === 'assistant' ? 'assistant' : 'user', text: m && typeof m.text === 'string' ? m.text.trim().slice(0, 1500) : '' }));
     if (messages.some((m) => !m.text)) throw bad('Messages cannot be empty.');
     if (messages[messages.length - 1].role !== 'user') throw bad('The last message must be your question.');
+    const p = plans.planOf(ctx.user);
+    if (!p.unlimited && p.rules.assistantPerDay) {
+      try {
+        limiter.hit(`assistant-day:${ctx.user.id}`, p.rules.assistantPerDay, 24 * 60 * 60 * 1000);
+      } catch {
+        throw new HttpError(402, 'plan_limit', `You have used today's ${p.rules.assistantPerDay} free Assistant messages. Pro and Pro Max chat without a daily cap.`, { upgrade: true });
+      }
+    }
+    limiter.hit(`assistant:${ctx.user.id}`, 40, 60 * 60 * 1000);
     // Conversations must start with the member; drop any greeting that came first.
     while (messages.length && messages[0].role !== 'user') messages.shift();
     const name = ctx.user.display_name.split(' ')[0];

@@ -140,7 +140,8 @@ test('a reading failure is reported clearly and stores nothing', async () => {
 
 test('up to 5 screenshots are saved together: same screens merge, closed trades never double', async () => {
   const u = client(srv.base);
-  await u.post('/api/auth/register', { displayName: 'Batch Trader', email: 'batch@test.dev', password: PW });
+  const uid = (await u.post('/api/auth/register', { displayName: 'Batch Trader', email: 'batch@test.dev', password: PW })).data.user.id;
+  assert.equal((await me.post(`/api/admin/users/${uid}/plan`, { plan: 'pro', period: 'month' })).status, 200, 'the MT5 dashboard is a Pro feature');
   const read = async (fixture) => { srv.setFixture({ __account: fixture }); return (await u.upload('/api/account-sync', fakePng())).data.snapshot; };
   const t1 = await read(tradeScreen);
   const t2 = await read({ ...tradeScreen, positions: [tradeScreen.positions[0], { ...tradeScreen.positions[0], symbol: 'BTCUSDm', open_price: 91000, current_price: 91200, profit: 2 }] });

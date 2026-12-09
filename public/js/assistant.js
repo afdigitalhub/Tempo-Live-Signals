@@ -74,7 +74,8 @@ export function mountAssistant(user) {
       messages.pop();
       input.value = q;
       typing.remove();
-      log.append(h('div', { class: 'ast-msg error' }, h('p', null, err.message || 'The assistant could not answer. Please try again.')));
+      log.append(h('div', { class: 'ast-msg error' }, h('p', null, err.message || 'The assistant could not answer. Please try again.'),
+        err.details && err.details.upgrade ? h('a', { class: 'btn btn-gold btn-sm', href: '/plans', 'data-link': true }, icon('crown'), 'See plans') : null));
       log.scrollTop = log.scrollHeight;
       send.disabled = false;
       return;

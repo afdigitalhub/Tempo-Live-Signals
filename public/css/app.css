@@ -1010,3 +1010,130 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .r-why.lean { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--hair); }
 .r-why.lean h3 { color: var(--muted); }
 .cc-link-out { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; } .cc-link-out .copy-box { flex: 1 1 260px; }
+
+/* ===== Plans: Free, Pro, Pro Max ===== */
+:root { --gold: #e9b949; --gold-deep: #c98f22; --gold-ink: #f6d68a; --gold-tint: rgba(233, 185, 73, .12); }
+[data-theme="light"] { --gold: #c48a1c; --gold-deep: #a5710f; --gold-ink: #8a5a06; --gold-tint: rgba(196, 138, 28, .1); }
+
+.btn-gold { background: linear-gradient(180deg, var(--gold), var(--gold-deep)); color: #1b1203; border-color: transparent; }
+.btn-gold:hover { filter: brightness(1.06); }
+.btn-gold svg { width: 17px; height: 17px; }
+
+.badge-plan { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px 2px 7px; border-radius: 999px; font-size: 12px; font-weight: 800; letter-spacing: .01em; border: 1px solid rgba(59, 123, 255, .45); color: var(--accent-ink); background: rgba(59, 123, 255, .1); white-space: nowrap; }
+.badge-plan svg { width: 13px; height: 13px; }
+.badge-plan.promax { border-color: rgba(233, 185, 73, .55); color: var(--gold-ink); background: var(--gold-tint); }
+.hello .badge-plan { margin-left: 2px; }
+
+.nav-plans svg { color: var(--gold); }
+
+.top-upgrade { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; padding: 7px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; color: #1b1203; background: linear-gradient(180deg, var(--gold), var(--gold-deep)); }
+.top-upgrade svg { width: 15px; height: 15px; }
+.top-plan { display: inline-flex; margin-right: 8px; }
+@media (min-width: 861px) { .top-upgrade, .top-plan { display: none; } }
+
+.upgrade-card { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 16px 18px; border-radius: 16px; border: 1px solid rgba(233, 185, 73, .35); background: linear-gradient(120deg, var(--gold-tint), transparent 70%), var(--navy); margin-bottom: 16px; }
+.upgrade-card b { display: block; font-size: 15.5px; color: var(--ink); }
+.upgrade-card p { margin: 3px 0 0; color: var(--ink-2); font-size: 14px; line-height: 1.45; }
+.upgrade-card .grow { flex: 1 1 220px; }
+.upgrade-icon { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center; color: var(--gold); background: var(--gold-tint); }
+.upgrade-icon svg { width: 22px; height: 22px; }
+.ast-msg.error .btn { margin-top: 8px; }
+
+.plan-now { display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; padding: 18px 22px; margin-bottom: 18px; }
+.plan-now-main { display: grid; gap: 2px; }
+.plan-now-label { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.plan-now-name { font-size: 22px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); }
+.plan-now-detail { color: var(--ink-2); font-size: 14px; }
+.plan-now.tier-promax .plan-now-name, .plan-now.tier-founder .plan-now-name { color: var(--gold-ink); }
+.plan-now-meter { display: grid; gap: 8px; min-width: min(280px, 100%); font-size: 13.5px; color: var(--ink-2); font-weight: 600; }
+.plan-now-meter > i { display: block; height: 8px; border-radius: 99px; background: var(--raised); overflow: hidden; }
+.plan-now-meter > i > i { display: block; height: 100%; border-radius: 99px; background: var(--pulse); }
+
+.plans-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+.period-toggle { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--navy); border: 1px solid var(--line-soft); }
+.period-toggle button { font: inherit; font-size: 14px; font-weight: 700; padding: 9px 16px; border-radius: 10px; border: 0; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.period-toggle button.on { background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.period-toggle small { font-size: 11px; font-weight: 800; color: var(--buy); }
+.pay-methods { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pay-lock { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--ink-2); margin-right: 4px; }
+.pay-lock svg { width: 16px; height: 16px; color: var(--buy); }
+.pay-chip { font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 8px; border: 1px solid var(--line); color: var(--ink-2); background: var(--tint); }
+.pay-chip.momo-mtn { border-color: rgba(255, 204, 0, .45); }
+.pay-chip.momo-tel { border-color: rgba(230, 0, 0, .4); }
+.pay-chip.momo-at { border-color: rgba(0, 120, 230, .4); }
+
+.plan-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; margin-bottom: 18px; }
+@media (max-width: 1000px) { .plan-grid { grid-template-columns: 1fr; max-width: 560px; } }
+.plan-card { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 24px 22px 22px; border-radius: 20px; border: 1px solid var(--line-soft); background: var(--navy); }
+.plan-card header h2 { display: flex; align-items: center; gap: 6px; font-size: 20px; letter-spacing: -.02em; }
+.plan-card header h2 .verified { width: 20px; height: 20px; }
+.plan-card header .muted { font-size: 14px; margin-top: 4px; }
+.plan-card.tier-pro { border-color: rgba(59, 123, 255, .55); background: linear-gradient(180deg, rgba(59, 123, 255, .1), transparent 40%), var(--navy); box-shadow: 0 18px 40px -24px rgba(59, 123, 255, .6); }
+.plan-card.tier-promax { border-color: rgba(233, 185, 73, .55); background: linear-gradient(180deg, var(--gold-tint), transparent 45%), var(--navy); box-shadow: 0 18px 40px -24px rgba(233, 185, 73, .55); }
+.plan-card.tier-promax header h2 { color: var(--gold-ink); }
+.plan-card.current { outline: 2px solid var(--buy); outline-offset: -1px; }
+.plan-flag { position: absolute; top: -11px; left: 20px; font-size: 11.5px; font-weight: 800; padding: 3px 10px; border-radius: 999px; background: var(--blue); color: #fff; }
+.plan-flag.current { left: auto; right: 20px; background: var(--buy); color: #04140d; }
+.plan-price { display: flex; align-items: baseline; gap: 6px; }
+.plan-price b { font-size: 38px; font-weight: 800; letter-spacing: -.03em; color: var(--ink); line-height: 1; }
+.plan-price span { color: var(--muted); font-weight: 600; }
+.plan-sub { margin: -8px 0 0; font-size: 13px; color: var(--faint); font-weight: 600; }
+.plan-features { list-style: none; margin: 0; padding: 14px 0 0; border-top: 1px solid var(--line-soft); display: grid; gap: 10px; flex: 1; }
+.plan-features li { display: grid; grid-template-columns: 18px 1fr; gap: 10px; color: var(--ink-2); font-size: 14.5px; line-height: 1.45; }
+.plan-features svg { width: 18px; height: 18px; color: var(--buy); margin-top: 1px; }
+.plan-card.tier-promax .plan-features svg { color: var(--gold); }
+.plan-cta { margin-top: 4px; }
+.plan-cta .btn { min-height: 48px; font-size: 15px; }
+.plan-cta-note { display: block; text-align: center; padding: 13px; border-radius: 12px; background: var(--tint); color: var(--muted); font-weight: 700; font-size: 14px; }
+
+.plan-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; }
+.plan-facts b { font-size: 15px; color: var(--ink); }
+.plan-facts p { margin: 4px 0 0; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
+@media (max-width: 760px) { .plan-facts { grid-template-columns: 1fr; } }
+.plan-foot { font-size: 13px; text-align: center; margin: 6px 0 12px; }
+
+.pay-confirm { max-width: 520px; margin: 40px auto; padding: 36px 28px; text-align: center; display: grid; justify-items: center; gap: 10px; }
+.pay-confirm h2 { font-size: 22px; letter-spacing: -.02em; }
+.pay-confirm .muted { max-width: 40ch; line-height: 1.5; }
+.pay-confirm .form-actions { justify-content: center; margin-top: 10px; }
+.pay-ring { width: 54px; height: 54px; border-radius: 50%; border: 4px solid var(--raised); border-top-color: var(--blue); animation: spin 1s linear infinite; margin-bottom: 6px; }
+.pay-ring.slow { animation-duration: 2.4s; border-top-color: var(--wait); }
+.pay-ok, .pay-bad { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 6px; }
+.pay-ok { background: rgba(34, 195, 142, .15); color: var(--buy); }
+.pay-ok svg { width: 34px; height: 34px; }
+.pay-bad { background: rgba(240, 80, 110, .14); color: var(--sell); }
+.pay-bad svg { width: 30px; height: 30px; }
+@media (prefers-reduced-motion: reduce) { .pay-ring { animation-duration: 4s; } }
+
+.plan-mini { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.plan-mini .grow { flex: 1 1 240px; }
+.plan-mini h2 { font-size: 19px; margin-top: 2px; }
+.plan-mini .muted { font-size: 14px; margin-top: 3px; }
+.plan-mini.tier-promax, .plan-mini.tier-founder { border-color: rgba(233, 185, 73, .4); }
+.plan-mini.tier-pro { border-color: rgba(59, 123, 255, .4); }
+
+.ac-module.locked .ac-lesson { color: var(--muted); }
+.ac-module.locked .ac-tick { border-style: dashed; color: var(--gold); border-color: rgba(233, 185, 73, .5); }
+.ac-module-state.lock { color: var(--gold); }
+.ac-lesson-page .upgrade-card { margin-top: 24px; }
+
+/* Command Centre: plans and payments */
+.cc-plan { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.cc-plan-pick { max-width: 190px; }
+.cc-money b { color: var(--gold-ink); }
+.cc-pay-amount { display: grid; justify-items: end; gap: 6px; }
+.cc-pay-amount b { font-size: 20px; letter-spacing: -.02em; }
+@media (max-width: 759px) { .cc-pay-amount { grid-column: 1 / -1; justify-items: start; grid-auto-flow: column; align-items: center; justify-content: space-between; } }
+.pay-status { font-size: 12px; font-weight: 800; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.pay-status.success { color: var(--buy); border-color: rgba(34, 195, 142, .45); }
+.pay-status.pending { color: var(--wait); border-color: rgba(245, 181, 68, .45); }
+.pay-status.failed { color: var(--sell); border-color: rgba(240, 80, 110, .45); }
+.price-grid { display: grid; grid-template-columns: 80px repeat(3, minmax(0, 1fr)); gap: 8px 10px; align-items: center; }
+.price-grid > b { font-size: 13px; color: var(--muted); }
+@media (min-width: 900px) { .stat-strip.cc-stats { grid-template-columns: repeat(4, 1fr); } .stat-strip.cc-stats > div:nth-child(4n) { border-right: 0; } }
+@media (max-width: 899px) { .stat-strip.cc-stats { grid-template-columns: repeat(2, 1fr); } .stat-strip.cc-stats > div, .stat-strip.cc-stats > div:nth-child(3n) { border-right: 1px solid var(--line-soft); } .stat-strip.cc-stats > div:nth-child(2n) { border-right: 0; } }
+.cc-pay .cc-paid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+@media (max-width: 1000px) { .plan-card.tier-free { order: 3; } }
+@media (max-width: 560px) { .pay-lock { flex-basis: 100%; } }
+.topbar .top-upgrade svg { width: 16px; height: 16px; flex: none; }
+.topbar .top-plan .badge-plan svg { width: 13px; height: 13px; }
