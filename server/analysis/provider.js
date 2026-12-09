@@ -56,6 +56,11 @@ function commonError(engine, status, text) {
     return new AnalysisError(`${engine.label} rejected the server key. The founder needs to check it.`);
   }
   if (status === 404) return new AnalysisError(`${engine.label}: the model name is not available. The founder needs to check it.`);
+  if (/insufficient_quota|credit_balance_exhausted|billing_hard_limit|credit balance is too low/i.test(text)) {
+    const e = new AnalysisError(`${engine.label} has no credit left. The founder needs to top it up.`);
+    e.noCredit = true;
+    return e;
+  }
   if (status === 429) {
     const e = new AnalysisError('The analysis service has reached its limit for now. Please try again in a few minutes.', { retryable: true });
     e.quota = /quota|per day|PerDay|exceeded/i.test(text);
@@ -73,8 +78,8 @@ const GEMINI_FORMATS = [
   (gc) => ({ ...gc, responseMimeType: 'application/json' }), // schema given in the prompt instead
 ];
 const geminiState = { format: 0, thinking: true };
-// Most charts are read in 4 to 9 seconds; after this long a second model is started on the same chart.
-const HEDGE_MS = Number(process.env.AI_HEDGE_MS) || 9000;
+// Most charts are read in 4 to 8 seconds; after this long a second model is started on the same chart and the first good answer wins.
+const HEDGE_MS = Number(process.env.AI_HEDGE_MS) || 4500;
 
 // Google models tried in order of preference. The brain checks them regularly and uses the fastest
 // one that is answering, so a slow or busy model never blocks analyses.
@@ -387,7 +392,41 @@ async function analyseAll(args, { timeoutMs = 35_000 } = {}) {
   if (config.ai.provider === 'test-fixture') return testFixtureResults();
   const engines = config.ai.engines;
   if (!engines.length) throw new AnalysisError('The analysis engine is not connected yet.');
-  return Promise.all(engines.map(async (engine) => {
+  // Speed: as soon as one engine has a good answer, the others get a short grace period to agree
+  // (GRACE_MS), and never past the soft deadline. A late engine is left out of that chart's result.
+  const GRACE_MS = Number(process.env.AI_GRACE_MS) || 2500;
+  const SOFT_DEADLINE_MS = Number(process.env.AI_SOFT_DEADLINE_MS) || 10000;
+  const t0 = Date.now();
+  // An engine whose account is out of credit is skipped for 10 minutes instead of slowing every chart.
+  const active = engines.filter((e) => !(engineCooldown.get(e.id) > Date.now()));
+  const use = active.length ? active : engines;
+  const runs = use.map((engine) => runOne(engine));
+  const engines_ = use;
+  if (runs.length === 1) return Promise.all(runs);
+  const results = new Array(runs.length).fill(null);
+  return new Promise((resolve) => {
+    let timer = null;
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (timer) clearTimeout(timer);
+      resolve(results.map((r, i) => r || { engine: engines_[i].id, label: engines_[i].label, error: new AnalysisError('This engine was still reading when the others had answered.'), late: true }));
+    };
+    runs.forEach((p, i) => p.then((r) => {
+      results[i] = r;
+      if (results.every(Boolean)) return finish();
+      if (!r.error && !timer) {
+        const wait = Math.max(0, Math.min(GRACE_MS, SOFT_DEADLINE_MS - (Date.now() - t0)));
+        timer = setTimeout(finish, wait);
+      }
+    }));
+  });
+
+  function runOne(engine) {
+    return runEngineSafe(engine);
+  }
+  async function runEngineSafe(engine) {
     const started = Date.now();
     try {
       const engineArgs = { ...args };
@@ -401,10 +440,12 @@ async function analyseAll(args, { timeoutMs = 35_000 } = {}) {
       }
       return { engine: engine.id, label: engine.label, model: engineArgs.usedModel || engine.model, raw, ms: Date.now() - started };
     } catch (err) {
+      if (err && err.noCredit) engineCooldown.set(engine.id, Date.now() + 10 * 60 * 1000);
       return { engine: engine.id, label: engine.label, error: err instanceof AnalysisError ? err : new AnalysisError('The analysis could not be completed. Please try again.') };
     }
-  }));
+  }
 }
+const engineCooldown = new Map();
 
 // Reads an image for another task (for example an MT5 account screenshot) and returns one JSON object.
 // Engines are tried one after another; the first good answer is used.
@@ -573,5 +614,5 @@ module.exports = {
   AnalysisError,
   probe,
   parseGeminiJson,
-  _resetGeminiFormat: () => { geminiState.format = 0; geminiState.thinking = true; modelHealth.clear(); },
+  _resetGeminiFormat: () => { geminiState.format = 0; geminiState.thinking = true; modelHealth.clear(); engineCooldown.clear(); },
 };

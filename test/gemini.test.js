@@ -8,6 +8,7 @@ process.env.AI_PROVIDER = '';
 process.env.AI_MODEL = 'claude-sonnet-5-5'; // wrong provider on purpose: must be ignored
 process.env.OPENAI_API_KEY = 'sk-proj-test-only';
 process.env.AI_HEDGE_MS = '200';
+process.env.AI_GRACE_MS = '300';
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://postgres:localpw@127.0.0.1:5433/tempofx_test';
 
 const test = require('node:test');
@@ -247,4 +248,35 @@ test('a chart that answers quickly uses one request only', async () => {
   mockFetch((url) => (isGemini(url) ? geminiAnswer(sellReading()) : openaiAnswer(sellReading())));
   await provider.analyseAll(args);
   assert.equal(calls.filter((c) => isGemini(c.url)).length, 1);
+});
+
+test('speed: a slow engine never holds the answer back; an engine out of credit is skipped', async () => {
+  // GPT is slow (3 s); Gemini answers at once. The result comes after the short grace period, not after GPT.
+  {
+    calls = [];
+    global.fetch = async (url, opts) => {
+      calls.push({ url });
+      if (url.includes('openai')) await new Promise((r) => setTimeout(r, 3000));
+      const r = isGemini(url) ? geminiAnswer(sellReading()) : openaiAnswer(sellReading());
+      return { ok: true, status: 200, json: async () => r.json, text: async () => JSON.stringify(r.json) };
+    };
+  }
+  const t = Date.now();
+  const results = await provider.analyseAll(args);
+  const took = Date.now() - t;
+  assert.ok(took < 1500, `answered in ${took} ms`);
+  assert.equal(results.find((r) => r.engine === 'gemini').raw.decision, 'SELL');
+  assert.ok(results.find((r) => r.engine === 'openai').late);
+  const combined = combineReports(results);
+  assert.equal(combined.decision, 'SELL');
+
+  // OpenAI out of credit: reported plainly, not retried, then skipped so it costs no time.
+  mockFetch((url) => (isGemini(url) ? geminiAnswer(sellReading()) : { status: 429, text: '{"error":{"type":"insufficient_quota","code":"credit_balance_exhausted"}}' }));
+  const r1 = await provider.analyseAll(args);
+  assert.match(r1.find((r) => r.engine === 'openai').error.message, /no credit left/);
+  assert.equal(calls.filter((c) => c.url.includes('openai')).length, 1, 'not retried');
+  mockFetch((url) => (isGemini(url) ? geminiAnswer(sellReading()) : openaiAnswer(sellReading())));
+  const r2 = await provider.analyseAll(args);
+  assert.equal(calls.filter((c) => c.url.includes('openai')).length, 0, 'skipped while out of credit');
+  assert.equal(r2.length, 1);
 });

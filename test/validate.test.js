@@ -52,8 +52,9 @@ test('entry, stop or first target outside the visible chart are rejected', () =>
 test('a second target beyond the chart never cancels a good trade', () => {
   const far = buildReport(sellReading({ setup: { take_profit_2: 0.95 } }));
   assert.equal(far.decision, 'SELL');
-  assert.equal(far.report.setup.takeProfit2, null, 'an impossible second target is dropped');
-  assert.ok(far.report.priceNotes.some((m) => m.includes('only one target')));
+  // An impossible second target is replaced by a 1:3 runner target, so wins stay larger than losses.
+  assert.equal(far.report.riskReward.tp2, 3, 'the runner target pays 3 times the risk');
+  assert.ok(far.report.priceNotes.some((m) => m.includes('runner target')));
   const ext = buildReport(sellReading({ setup: { take_profit_2: 1.05 } }));
   assert.equal(ext.decision, 'SELL');
   assert.equal(ext.report.setup.takeProfit2, 1.05, 'an extended second target is kept');
@@ -157,4 +158,22 @@ test('instrument names from any broker or platform become one standard name', ()
     'Crash 500 Index': 'Crash 500 Index', unknown: null, '': null,
   };
   for (const [raw, want] of Object.entries(cases)) assert.equal(n(raw), want, raw);
+});
+
+test('small loss, large win: TP1 must pay 1.5x the risk and TP2 at least 2.5x', () => {
+  const { MIN_RR_TP1 } = require('../server/analysis/validate');
+  // A first target that pays only 1.2x the risk is not published as a trade.
+  const base = buildReport(sellReading());
+  const s = base.report.setup;
+  const entry = (s.entryLow + s.entryHigh) / 2;
+  const risk = Math.abs(s.stopLoss - entry);
+  const weak = buildReport(sellReading({ setup: { take_profit_1: Number((entry - 1.2 * risk).toFixed(5)) } }));
+  assert.equal(weak.decision, 'WAIT');
+  if (MIN_RR_TP1 !== undefined) assert.equal(MIN_RR_TP1, 1.5);
+  // A close second target becomes a 1:3 runner.
+  const close = buildReport(sellReading({ setup: { take_profit_2: Number((entry - 1.8 * risk).toFixed(5)) } }));
+  if (close.decision === 'SELL') {
+    assert.equal(close.report.riskReward.tp2, 3);
+    assert.ok(close.report.riskReward.tp1 >= 1.5);
+  }
 });

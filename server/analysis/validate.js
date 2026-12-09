@@ -5,7 +5,9 @@
 // and downgrades BUY/SELL to WAIT whenever the evidence or the numbers do not hold up.
 
 const TRADE_THRESHOLD = 60; // minimum confidence for BUY or SELL
-const MIN_RR_TP1 = 1.0; // reward to TP1 must at least match the risk
+const MIN_RR_TP1 = 1.5; // small loss, bigger win: TP1 must pay at least 1.5 times the risk
+const MIN_RR_TP2 = 2.5; // the runner target must pay at least 2.5 times the risk
+const RUNNER_RR = 3; // when the chart's second level is too close, TP2 becomes a 1:3 runner target
 
 // What the confidence score measures: the weighted share of our evidence checklist that
 // the chart meets for the chosen direction, minus penalties for conflicts and uncertainty.
@@ -266,6 +268,25 @@ function buildReport(raw, hints = {}) {
     }
   }
 
+  // Small losses, large wins: when the second target is missing or pays less than 2.5x the risk,
+  // TP2 becomes a 1:3 runner (half closed at TP1, stop moved to entry, the rest runs).
+  let runnerNote = null;
+  const roundTo = (v, dp) => Number(v.toFixed(dp));
+  const dpOf = Math.min(5, Math.max(0, ...[chart.last_price, chart.visible_price_low, chart.visible_price_high, ...Object.values(raw.setup || {})].filter(isNum).map(decimalsOf)));
+  if (finalSetup && [finalSetup.entryLow, finalSetup.entryHigh, finalSetup.stopLoss, finalSetup.takeProfit1].every(isNum)) {
+    const entry = (finalSetup.entryLow + finalSetup.entryHigh) / 2;
+    const risk = Math.abs(entry - finalSetup.stopLoss);
+    const isBuy = finalSetup.stopLoss < finalSetup.entryLow;
+    const rrNow = riskReward(finalSetup);
+    if (risk > 0 && (!isNum(rrNow.rr2) || rrNow.rr2 < MIN_RR_TP2 || (isBuy ? finalSetup.takeProfit2 <= finalSetup.takeProfit1 : finalSetup.takeProfit2 >= finalSetup.takeProfit1))) {
+      finalSetup = { ...finalSetup, takeProfit2: roundTo(isBuy ? entry + RUNNER_RR * risk : entry - RUNNER_RR * risk, dpOf) };
+      runnerNote = `Take profit 2 is a runner target at ${RUNNER_RR} times the risk. Close half at take profit 1, move the stop to entry, and let the rest run.`;
+    }
+    const rr = riskReward(finalSetup);
+    finalRR = { tp1: rr.rr1, tp2: rr.rr2 };
+  }
+  if (runnerNote) finalNotes = [...finalNotes, runnerNote];
+
   // The percentage shown on the card.
   // BUY/SELL: how much of the evidence checklist the chart meets for that direction.
   // WAIT: how clearly the chart falls short of a tradeable setup (a setup close to the threshold gives a lower WAIT confidence).
@@ -420,4 +441,4 @@ function engineSummary(o) {
   return { name: o.engine, model: o.model, decision: o.decision || null, confidence: Number.isInteger(o.confidence) ? o.confidence : null, ms: o.ms, status: o.status };
 }
 
-module.exports = { buildReport, combineReports, normalizeInstrument, normalizeTimeframe, scoreEvidence, TRADE_THRESHOLD };
+module.exports = { buildReport, combineReports, normalizeInstrument, normalizeTimeframe, scoreEvidence, TRADE_THRESHOLD, MIN_RR_TP1, MIN_RR_TP2 };
