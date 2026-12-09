@@ -264,14 +264,25 @@ test('speed: a slow engine never holds the answer back; an engine out of credit 
       return { ok: true, status: 200, json: async () => r.json, text: async () => JSON.stringify(r.json) };
     };
   }
-  const t = Date.now();
-  const results = await provider.analyseAll(args);
-  const took = Date.now() - t;
-  assert.ok(took < 1500, `answered in ${took} ms`);
-  assert.equal(results.find((r) => r.engine === 'gemini').raw.decision, 'SELL');
+  // A SELL waits for the slow second opinion, so a trade is double-checked.
+  let t = Date.now();
+  let results = await provider.analyseAll(args);
+  let took = Date.now() - t;
+  assert.ok(took >= 2900 && took < 4500, `a trade waits for the second analysis (${took} ms)`);
+  assert.equal(combineReports(results).report.consensus, 'Double-checked: 2 of 2 analyses agree on SELL.');
+  // A WAIT is shown quickly; the slow engine is left out.
+  const waitReading = sellReading({ top: { decision: 'WAIT' } });
+  global.fetch = async (url) => {
+    calls.push({ url });
+    if (url.includes('openai')) await new Promise((r) => setTimeout(r, 3000));
+    const r = isGemini(url) ? geminiAnswer(waitReading) : openaiAnswer(waitReading);
+    return { ok: true, status: 200, json: async () => r.json, text: async () => JSON.stringify(r.json) };
+  };
+  t = Date.now();
+  results = await provider.analyseAll(args);
+  took = Date.now() - t;
+  assert.ok(took < 1500, `a WAIT answers in ${took} ms`);
   assert.ok(results.find((r) => r.engine === 'openai').late);
-  const combined = combineReports(results);
-  assert.equal(combined.decision, 'SELL');
 
   // OpenAI out of credit: reported plainly, not retried, then skipped so it costs no time.
   mockFetch((url) => (isGemini(url) ? geminiAnswer(sellReading()) : { status: 429, text: '{"error":{"type":"insufficient_quota","code":"credit_balance_exhausted"}}' }));

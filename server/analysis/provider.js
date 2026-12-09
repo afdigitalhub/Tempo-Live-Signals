@@ -441,6 +441,7 @@ async function analyseAll(args, { timeoutMs = 35_000 } = {}) {
   // (GRACE_MS), and never past the soft deadline. A late engine is left out of that chart's result.
   const GRACE_MS = Number(process.env.AI_GRACE_MS) || 2500;
   const SOFT_DEADLINE_MS = Number(process.env.AI_SOFT_DEADLINE_MS) || 10000;
+  const TRADE_CHECK_MS = Number(process.env.AI_TRADE_CHECK_MS) || 22000;
   const t0 = Date.now();
   // An engine whose account is out of credit is skipped for 10 minutes instead of slowing every chart.
   const active = engines.filter((e) => !(engineCooldown.get(e.id) > Date.now()));
@@ -468,7 +469,11 @@ async function analyseAll(args, { timeoutMs = 35_000 } = {}) {
       results[i] = r;
       if (results.every(Boolean)) return finish();
       if (!r.error && !timer) {
-        const wait = Math.max(0, Math.min(GRACE_MS, SOFT_DEADLINE_MS - (Date.now() - t0)));
+        // A WAIT can go out quickly. A BUY or SELL moves money, so it waits for the second opinion
+        // (up to TRADE_CHECK_MS) before it is shown: a trade is never published on one analysis if the other can still answer.
+        const isTrade = r.raw && (r.raw.decision === 'BUY' || r.raw.decision === 'SELL');
+        const elapsed = Date.now() - t0;
+        const wait = isTrade ? Math.max(0, TRADE_CHECK_MS - elapsed) : Math.max(0, Math.min(GRACE_MS, SOFT_DEADLINE_MS - elapsed));
         timer = setTimeout(finish, wait);
       }
     }));

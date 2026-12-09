@@ -209,7 +209,7 @@ function reportView(a, { onRerun, onDelete, onOutcome, user }) {
       details));
 }
 
-const STAGES = ['Reading the candles', 'Mapping support and resistance', 'Checking trend and momentum', 'Setting entry, stop loss and targets', 'Running the TEMPOFX safety checks'];
+const STAGES = ['Reading the candles', 'Mapping support and resistance', 'Checking trend and momentum', 'Setting entry, stop loss and targets', 'Double-checking with a second analysis', 'Running the TEMPOFX safety checks'];
 
 function processingView(a) {
   const since = new Date(a.createdAt).getTime();
@@ -220,7 +220,7 @@ function processingView(a) {
     h('div', { class: 'processing-text' }, h('div', { class: 'spinner' }), h('div', null,
       h('b', null, 'Analysing your chart ', clock),
       h('ol', { class: 'proc-steps' }, steps),
-      h('p', { class: 'muted' }, 'Usually ready in 5 to 10 seconds. You can leave this page; the result is saved to your history.'),
+      h('p', { class: 'muted' }, 'Usually ready in 5 to 20 seconds: every BUY or SELL is double-checked before you see it. You can leave this page; the result is saved to your history.'),
       h('p', { class: 'muted reconnect', hidden: true }, 'Weak connection. Still working, reconnecting…'))));
   let shown = false;
   const tick = () => {
