@@ -389,7 +389,13 @@ function combineReports(results, hints = {}) {
   const engines = ok.map(engineSummary);
   const votes = { BUY: completed.filter((o) => o.decision === 'BUY'), SELL: completed.filter((o) => o.decision === 'SELL'), WAIT: completed.filter((o) => o.decision === 'WAIT') };
   const n = completed.length;
-  const best = (list) => list.slice().sort((a, b) => (b.report.confidence.setupScore || 0) - (a.report.confidence.setupScore || 0))[0];
+  // Among answers for the same direction: the stronger evidence wins; when the evidence is close (within 5 points),
+  // the setup that pays more for the same risk (smaller loss, bigger win) is chosen.
+  const rrOf = (o) => (o.report && o.report.riskReward && isNum(o.report.riskReward.tp1) ? o.report.riskReward.tp1 : 0);
+  const best = (list) => list.slice().sort((a, b) => {
+    const d = (b.report.confidence.setupScore || 0) - (a.report.confidence.setupScore || 0);
+    return Math.abs(d) > 5 ? d : rrOf(b) - rrOf(a) || d;
+  })[0];
   const avg = (list) => Math.round(list.reduce((s, o) => s + o.confidence, 0) / list.length);
 
   let chosen;
@@ -419,6 +425,20 @@ function combineReports(results, hints = {}) {
     }
   }
 
+  // Cross-check: two engines that read clearly different prices from the same screenshot means one misread it.
+  if (decision !== 'WAIT') {
+    const prices = votes[decision].map((o) => o.report.lastPrice).filter(isNum);
+    if (prices.length > 1) {
+      const lo = Math.min(...prices);
+      const hi = Math.max(...prices);
+      if (lo > 0 && (hi - lo) / lo > 0.004) {
+        reasons.push(`The AI engines read different current prices (${lo} and ${hi}) from this screenshot, so the levels cannot be trusted. Upload a sharper screenshot with the price scale visible.`);
+        decision = 'WAIT';
+        confidence = Math.max(50, Math.min(80, avg(completed)));
+      }
+    }
+  }
+
   const report = { ...chosen.report };
   if (decision !== chosen.decision) {
     report.downgradedToWait = true;
@@ -426,6 +446,12 @@ function combineReports(results, hints = {}) {
     report.downgradeReasons = [...reasons, ...(report.downgradeReasons || [])];
     report.setupIsConditional = Boolean(report.setup);
     report.waitTrigger = report.waitTrigger || 'Wait until the chart gives a clearer signal that the engines agree on.';
+  }
+  const inst = String(chosen.instrument || '').toUpperCase();
+  const closesAtWeekend = inst && !/BTC|ETH|SOL|XRP|USDT|CRYPTO|VOLATILITY|BOOM|CRASH|STEP|JUMP|^V\d|^R_/.test(inst);
+  const { weekend } = require('./prompt').marketContext(hints.now || new Date());
+  if (weekend && closesAtWeekend && report.setup) {
+    report.priceNotes = [...(report.priceNotes || []), 'The market is closed for the weekend. These levels apply when it reopens; check the opening price first, because a gap can skip the entry.'];
   }
   report.decision = decision;
   report.confidence = { ...report.confidence, score: confidence };

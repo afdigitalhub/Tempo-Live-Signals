@@ -123,11 +123,28 @@ const REPORT_TOOL = {
   },
 };
 
-function userPrompt({ instrument, timeframe }) {
+// Which trading session is open, so the AI weighs liquidity like a desk trader would.
+function marketContext(now = new Date()) {
+  const h = now.getUTCHours();
+  const day = now.getUTCDay(); // 0 Sunday
+  const session = h < 7 ? 'Asian session (quieter for EUR, GBP and gold; ranges are common)'
+    : h < 12 ? 'London session (high liquidity, breakouts and trend moves are common)'
+      : h < 16 ? 'London and New York overlap (the most liquid hours; strong moves)'
+        : h < 21 ? 'New York session (liquid until about 19:00 UTC, then slows)'
+          : 'late New York / pre-Asian hours (thin liquidity; spreads can widen)';
+  const weekend = day === 6 || (day === 0 && h < 21) || (day === 5 && h >= 21);
+  if (weekend) return { time: `${now.toISOString().slice(0, 16).replace('T', ' ')} UTC`, session: 'weekend', weekend };
+  const time = `${now.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  return { time, session, weekend };
+}
+
+function userPrompt({ instrument, timeframe }, now = new Date()) {
   const hints = [];
   if (instrument) hints.push(`The trader says the instrument is ${instrument}.`);
   if (timeframe) hints.push(`The trader says the timeframe is ${timeframe}.`);
-  return `Analyse this chart screenshot. ${hints.join(' ')} Respond with the report_chart_analysis tool.`.trim();
+  const ctx = marketContext(now);
+  const market = `Context: it is now ${ctx.time}, ${ctx.weekend ? 'the weekend: forex, gold and index markets are closed (crypto and Deriv synthetic indices still trade), and a gap at the open can skip the entry.' : `during the ${ctx.session}.`} Weigh this like a professional: in quiet hours prefer range plays and tighter targets, in liquid hours breakouts and trend continuation are more reliable.`;
+  return `Analyse this chart screenshot. ${hints.join(' ')} ${market} Respond with the report_chart_analysis tool.`.replace(/\s+/g, ' ').trim();
 }
 
-module.exports = { SYSTEM_PROMPT, REPORT_TOOL, userPrompt };
+module.exports = { SYSTEM_PROMPT, REPORT_TOOL, userPrompt, marketContext };

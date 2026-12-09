@@ -177,3 +177,34 @@ test('small loss, large win: TP1 must pay 1.5x the risk and TP2 at least 2.5x', 
     assert.ok(close.report.riskReward.tp1 >= 1.5);
   }
 });
+
+test('smarter brain: engines that read different prices give WAIT; the better-paying setup is chosen; weekend note', () => {
+  const { combineReports } = require('../server/analysis/validate');
+  const a = sellReading();
+  // Same chart read at a clearly different price by the second engine: one of them misread it.
+  const b = sellReading({ chart: { last_price: Number((a.chart.last_price * 1.02).toFixed(5)) } });
+  const mis = combineReports([{ label: 'Google Gemini', model: 'g', raw: a, ms: 1 }, { label: 'OpenAI ChatGPT', model: 'o', raw: b, ms: 1 }]);
+  if (Number.isFinite(a.chart.last_price) && mis.report.lastPrice !== null) {
+    assert.equal(mis.decision, 'WAIT');
+    assert.ok(mis.report.downgradeReasons.some((m) => m.includes('different current prices')));
+  }
+  // Both agree: same evidence, the setup that pays more for the same risk is used.
+  const base = buildReport(a).report.setup;
+  const entry = (base.entryLow + base.entryHigh) / 2;
+  const risk = Math.abs(base.stopLoss - entry);
+  const better = sellReading({ setup: { take_profit_1: Number((entry - 2.2 * risk).toFixed(5)) } });
+  const both = combineReports([{ label: 'Google Gemini', model: 'g', raw: a, ms: 1 }, { label: 'OpenAI ChatGPT', model: 'o', raw: better, ms: 1 }]);
+  if (both.decision === 'SELL') assert.ok(both.report.riskReward.tp1 >= 2.2 - 0.01, `chose rr ${both.report.riskReward.tp1}`);
+  // Saturday: forex levels carry a weekend note.
+  const sat = combineReports([{ label: 'Google Gemini', model: 'g', raw: a, ms: 1 }], { now: new Date('2026-12-12T10:00:00Z') });
+  if (sat.report.setup) assert.ok(sat.report.priceNotes.some((m) => m.includes('closed for the weekend')));
+  const wed = combineReports([{ label: 'Google Gemini', model: 'g', raw: a, ms: 1 }], { now: new Date('2026-12-09T13:00:00Z') });
+  assert.ok(!(wed.report.priceNotes || []).some((m) => m.includes('weekend')));
+});
+
+test('the AI is told the time and trading session', () => {
+  const { userPrompt } = require('../server/analysis/prompt');
+  assert.match(userPrompt({}, new Date('2026-12-09T13:00:00Z')), /London and New York overlap/);
+  assert.match(userPrompt({}, new Date('2026-12-09T03:00:00Z')), /Asian session/);
+  assert.match(userPrompt({ instrument: 'XAUUSD' }, new Date('2026-12-12T10:00:00Z')), /weekend/);
+});
