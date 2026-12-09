@@ -18,14 +18,17 @@ async function prepareImage(file) {
   }
   const maxSide = 1600;
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-  if (scale === 1 && ACCEPT.includes(file.type) && file.size <= 1.5 * 1024 * 1024) return file;
+  if (scale === 1 && ACCEPT.includes(file.type) && file.size <= 700 * 1024) return file;
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
   const g = canvas.getContext('2d');
   g.imageSmoothingQuality = 'high';
   g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.9));
+  // WebP keeps the price labels sharp at about a third less size than JPEG, so uploads finish sooner on
+  // mobile data. Phones that cannot make WebP fall back to JPEG.
+  let blob = await new Promise((res) => canvas.toBlob(res, 'image/webp', 0.9));
+  if (!blob || blob.type !== 'image/webp') blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.88));
   if (!blob || blob.size > MAX_BYTES) throw new Error('This image is too large. Please upload a screenshot under 8 MB.');
   return blob;
 }
@@ -207,10 +210,30 @@ function reportView(a, { onRerun, onDelete, onOutcome, user }) {
       details));
 }
 
+const STAGES = ['Reading the candles', 'Mapping support and resistance', 'Checking trend and momentum', 'Setting entry, stop loss and targets', 'Running the TEMPOFX safety checks'];
+
 function processingView(a) {
-  return h('div', { class: 'processing' },
+  const since = new Date(a.createdAt).getTime();
+  const steps = STAGES.map((t) => h('li', null, h('i'), t));
+  const clock = h('span', { class: 'proc-clock' });
+  const view = h('div', { class: 'processing' },
     h('div', { class: 'scan' }, a.imageUrl ? h('img', { src: a.imageUrl, alt: 'Your chart' }) : null, h('span', { class: 'scan-line' })),
-    h('div', { class: 'processing-text' }, h('div', { class: 'spinner' }), h('div', null, h('b', null, 'Analysing your chart'), h('p', { class: 'muted' }, 'This usually takes 10 to 40 seconds. You can leave this page; the result is saved to your history.'))));
+    h('div', { class: 'processing-text' }, h('div', { class: 'spinner' }), h('div', null,
+      h('b', null, 'Analysing your chart ', clock),
+      h('ol', { class: 'proc-steps' }, steps),
+      h('p', { class: 'muted' }, 'Usually ready in 5 to 15 seconds. You can leave this page; the result is saved to your history.'))));
+  let shown = false;
+  const tick = () => {
+    if (view.isConnected) shown = true;
+    else if (shown) return clearInterval(timer);
+    const s = Math.max(0, Math.floor((Date.now() - since) / 1000));
+    clock.textContent = `${s}s`;
+    const at = Math.min(STAGES.length - 1, Math.floor(s / 2.2));
+    steps.forEach((li, i) => { li.className = i < at ? 'done' : i === at ? 'now' : ''; });
+  };
+  const timer = setInterval(tick, 250);
+  tick();
+  return view;
 }
 
 function unclearView(a) {
@@ -250,7 +273,8 @@ async function showAnalysis(root, ctx) {
     const back = h('a', { class: 'back-link', href: '/analyse', 'data-link': true }, icon('back'), 'All analyses');
     if (a.status === 'processing') {
       if (!root.querySelector('.processing')) clear(root, back, processingView(a));
-      if (Date.now() - started < 180_000) timer = setTimeout(load, 1500);
+      // Checked often at first, so the result appears the moment it is ready.
+      if (Date.now() - started < 180_000) timer = setTimeout(load, Date.now() - started < 45_000 ? 600 : 1500);
       else clear(root, back, errorBlock('This is taking longer than expected. Refresh the page in a minute to check again.', load));
       return;
     }

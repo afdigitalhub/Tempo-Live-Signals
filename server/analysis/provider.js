@@ -32,10 +32,16 @@ function parseJsonObject(text) {
   }
 }
 
-async function post(url, headers, body, timeoutMs) {
+async function post(url, headers, body, timeoutMs, cancel = null) {
   try {
-    return await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+    const signal = cancel ? AbortSignal.any([AbortSignal.timeout(timeoutMs), cancel]) : AbortSignal.timeout(timeoutMs);
+    return await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal });
   } catch {
+    if (cancel && cancel.aborted) {
+      const c = new AnalysisError('Cancelled: another model answered first.', { retryable: true });
+      c.cancelled = true;
+      throw c;
+    }
     const e = new AnalysisError('The analysis service did not respond in time. Please try again.', { retryable: true });
     e.timeout = true;
     throw e;
@@ -67,6 +73,8 @@ const GEMINI_FORMATS = [
   (gc) => ({ ...gc, responseMimeType: 'application/json' }), // schema given in the prompt instead
 ];
 const geminiState = { format: 0, thinking: true };
+// Most charts are read in 4 to 9 seconds; after this long a second model is started on the same chart.
+const HEDGE_MS = Number(process.env.AI_HEDGE_MS) || 9000;
 
 // Google models tried in order of preference. The brain checks them regularly and uses the fastest
 // one that is answering, so a slow or busy model never blocks analyses.
@@ -182,7 +190,7 @@ function parseGeminiJson(data) {
   return parseJsonObject(parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join(''));
 }
 
-async function geminiRequest(engine, parts, timeoutMs, model = engine.model, task = null) {
+async function geminiRequest(engine, parts, timeoutMs, model = engine.model, task = null, cancel = null) {
   const system = task ? task.system : SYSTEM_PROMPT;
   const schema = task ? task.schema : SCHEMA;
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
@@ -195,7 +203,7 @@ async function geminiRequest(engine, parts, timeoutMs, model = engine.model, tas
       systemInstruction: { parts: [{ text: `${system}\n\n${JSON_INSTRUCTION}` }] },
       contents: [{ role: 'user', parts: fmtParts }],
       generationConfig: GEMINI_FORMATS[i](gc, schema),
-    }, timeoutMs);
+    }, timeoutMs, cancel);
     if (res.ok) {
       geminiState.format = i;
       return parseGeminiJson(await res.json());
@@ -215,28 +223,85 @@ async function geminiRequest(engine, parts, timeoutMs, model = engine.model, tas
   throw new AnalysisError('The analysis service could not process this image.');
 }
 
+// Starts one model and reports how it went, so several can run side by side and the slower one can be cancelled.
+function startRun(run, model) {
+  const ctrl = new AbortController();
+  const started = Date.now();
+  const p = run(model, ctrl.signal).then(
+    (out) => ({ model, ok: true, out, ms: Date.now() - started }),
+    (err) => ({ model, ok: false, err }));
+  return { model, ctrl, p, started };
+}
+
+// The first answer that works wins; if every one fails, all their errors are returned.
+function firstSuccess(runs) {
+  return new Promise((resolve) => {
+    let left = runs.length;
+    const fails = [];
+    runs.forEach((r) => r.p.then((res) => {
+      if (res.ok) return resolve(res);
+      fails.push(res);
+      left -= 1;
+      if (left === 0) resolve({ ok: false, fails });
+    }));
+  });
+}
+
 // Tries the best usable Google model, moving on instantly when one is out of today's allowance or missing,
 // and at most once when one is slow or busy.
-async function withGeminiModels(engine, run, { preferLight = false } = {}) {
+// Speed: with hedgeMs, if the first model has not answered in that time, the next model starts on the same
+// chart at the same moment and whichever answers first is used (the slower one is cancelled). Most charts
+// answer well inside that time, so the extra request is only made for the slow ones.
+async function withGeminiModels(engine, run, { preferLight = false, hedgeMs = 0 } = {}) {
   let lastErr;
   let slowTries = 0;
-  for (const model of geminiModelsFor(engine, { preferLight })) {
-    const started = Date.now();
-    try {
-      const out = await run(model);
-      noteModelSuccess(model, Date.now() - started);
-      return out;
-    } catch (err) {
+  const order = geminiModelsFor(engine, { preferLight });
+  let next = 0;
+  while (next < order.length) {
+    const runs = [startRun(run, order[next])];
+    next += 1;
+    let result;
+    if (hedgeMs && next < order.length) {
+      let timer;
+      const hedge = new Promise((r) => { timer = setTimeout(() => r('hedge'), hedgeMs); });
+      result = await Promise.race([runs[0].p, hedge]);
+      clearTimeout(timer);
+      if (result === 'hedge') {
+        runs.push(startRun(run, order[next]));
+        next += 1;
+        console.log(JSON.stringify({ level: 'info', msg: 'second model started for a slow chart', first: runs[0].model, second: runs[1].model }));
+        result = await firstSuccess(runs);
+      }
+    } else {
+      result = await runs[0].p;
+    }
+    if (result.ok) {
+      for (const r of runs) {
+        if (r.model === result.model) continue;
+        r.ctrl.abort();
+        // The model that lost the race is remembered as slow, so the next chart starts on the faster one.
+        const hl = modelHealth.get(r.model) || {};
+        const waited = Date.now() - r.started;
+        modelHealth.set(r.model, { ...hl, answerMs: Math.max(hl.answerMs || 0, waited) });
+      }
+      noteModelSuccess(result.model, result.ms);
+      return result.out;
+    }
+    const fails = result.fails || [result];
+    let stop = null;
+    for (const f of fails) {
+      const err = f.err;
       lastErr = err;
       if (!(err instanceof AnalysisError)) throw err;
-      noteModelError(model, err);
+      noteModelError(f.model, err);
       if (err.quota || /model name/.test(err.message)) continue;
       // A model that says "busy" answers in a second or two, so the next one is tried at once.
       // A model that hangs until the time limit is allowed once, so a member never waits more than about a minute.
       if (err.retryable && !err.timeout) continue;
       if (err.timeout && slowTries < 1) { slowTries += 1; continue; }
-      throw err;
+      stop = stop || err;
     }
+    if (stop) throw stop;
   }
   const reset = allModelsExhausted(engine);
   if (reset) {
@@ -291,11 +356,11 @@ async function anthropicAnalyse(engine, { image, mime, hints }, timeoutMs) {
 async function runEngine(engine, args, timeoutMs) {
   if (engine.provider === 'gemini') {
     const parts = [{ inlineData: { mimeType: args.mime, data: args.image.toString('base64') } }, { text: userPrompt(args.hints) }];
-    return withGeminiModels(engine, async (model) => {
-      const raw = await geminiRequest(engine, parts, timeoutMs, model);
+    return withGeminiModels(engine, async (model, cancel) => {
+      const raw = await geminiRequest(engine, parts, timeoutMs, model, null, cancel);
       args.usedModel = model;
       return raw;
-    });
+    }, { hedgeMs: HEDGE_MS });
   }
   if (engine.provider === 'openai') return openaiAnalyse(engine, args, timeoutMs);
   if (engine.provider === 'anthropic') return anthropicAnalyse(engine, args, timeoutMs);
@@ -354,7 +419,7 @@ async function extractStructured({ image, mime, system, schema, text }, { timeou
     try {
       if (engine.provider === 'gemini') {
         const parts = [{ inlineData: { mimeType: mime, data: image.toString('base64') } }, { text }];
-        return await withGeminiModels(engine, async (model) => ({ raw: await geminiRequest(engine, parts, timeoutMs, model, task), model }));
+        return await withGeminiModels(engine, async (model, cancel) => ({ raw: await geminiRequest(engine, parts, timeoutMs, model, task, cancel), model }), { hedgeMs: HEDGE_MS });
       }
       if (engine.provider === 'openai') {
         const res = await post('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${engine.apiKey}`, 'content-type': 'application/json' }, {

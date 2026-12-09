@@ -14,11 +14,14 @@ async function shrink(file) {
   try {
     const bmp = await createImageBitmap(file);
     const scale = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
-    if (scale === 1 && ACCEPT.includes(file.type) && file.size < 2 * 1024 * 1024) return file;
+    if (scale === 1 && ACCEPT.includes(file.type) && file.size < 700 * 1024) return file;
     const c = document.createElement('canvas');
     c.width = Math.round(bmp.width * scale);
     c.height = Math.round(bmp.height * scale);
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    // WebP: sharp numbers at a smaller size, so screenshots upload faster on mobile data.
+    const webp = await new Promise((res) => c.toBlob(res, 'image/webp', 0.92));
+    if (webp && webp.type === 'image/webp') return webp;
     return await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.92));
   } catch {
     return file;

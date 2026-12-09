@@ -7,6 +7,7 @@ process.env.AI_API_KEY = 'AQ.Ab8-test-only-not-real';
 process.env.AI_PROVIDER = '';
 process.env.AI_MODEL = 'claude-sonnet-5-5'; // wrong provider on purpose: must be ignored
 process.env.OPENAI_API_KEY = 'sk-proj-test-only';
+process.env.AI_HEDGE_MS = '200';
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://postgres:localpw@127.0.0.1:5433/tempofx_test';
 
 const test = require('node:test');
@@ -215,4 +216,34 @@ test('three engines: two SELL and one WAIT gives SELL', () => {
 test('if every engine fails, the real reason is reported', () => {
   const { AnalysisError } = provider;
   assert.throws(() => combineReports([{ engine: 'A', label: 'A', error: new AnalysisError('The analysis service is busy right now.', { retryable: true }) }]), /busy/);
+});
+
+test('a slow chart is sent to a second model, the first answer wins and the slow one is cancelled', async () => {
+  let aborted = false;
+  global.fetch = async (url, opts) => {
+    if (!isGemini(url)) return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify(sellReading()) } }] }), text: async () => '' };
+    if (/gemini-3\.5-flash:/.test(url)) {
+      // The preferred model hangs; it must be cancelled when the second model answers.
+      return new Promise((resolve, reject) => {
+        const t = setTimeout(() => resolve({ ok: true, status: 200, json: async () => geminiAnswer(sellReading()).json, text: async () => '' }), 5000);
+        opts.signal.addEventListener('abort', () => { clearTimeout(t); aborted = true; reject(new Error('aborted')); });
+      });
+    }
+    return { ok: true, status: 200, json: async () => geminiAnswer(sellReading()).json, text: async () => '' };
+  };
+  const started = Date.now();
+  const results = await provider.analyseAll(args);
+  const g = results.find((r) => r.engine === 'gemini');
+  assert.ok(g.raw && g.raw.decision === 'SELL');
+  assert.notEqual(g.model, 'gemini-3.5-flash', 'the faster second model answered');
+  assert.ok(Date.now() - started < 2000, 'no waiting for the slow model');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(aborted, true, 'the slow request was cancelled');
+  assert.ok(provider.modelHealth.get('gemini-3.5-flash').answerMs >= 150, 'the slow model is remembered as slow');
+});
+
+test('a chart that answers quickly uses one request only', async () => {
+  mockFetch((url) => (isGemini(url) ? geminiAnswer(sellReading()) : openaiAnswer(sellReading())));
+  await provider.analyseAll(args);
+  assert.equal(calls.filter((c) => isGemini(c.url)).length, 1);
 });

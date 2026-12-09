@@ -1152,3 +1152,12 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .perf-bar i.bad { background: var(--sell); }
 .perf-row b { font-size: 14px; min-width: 70px; text-align: right; }
 .perf-row small { grid-column: 1 / -1; color: var(--faint); font-size: 12.5px; margin-top: -2px; }
+.proc-clock { font-variant-numeric: tabular-nums; color: var(--cyan); font-weight: 700; margin-left: 4px; }
+.proc-steps { list-style: none; margin: 10px 0 8px; padding: 0; display: grid; gap: 6px; }
+.proc-steps li { display: flex; align-items: center; gap: 10px; color: var(--faint); font-size: 14px; font-weight: 600; transition: color .3s var(--ease); }
+.proc-steps li i { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--line); flex: none; }
+.proc-steps li.now { color: var(--ink); }
+.proc-steps li.now i { border-color: var(--cyan); background: var(--cyan); box-shadow: 0 0 0 4px rgba(47, 212, 230, .18); }
+.proc-steps li.done { color: var(--ink-2); }
+.proc-steps li.done i { border-color: var(--buy); background: var(--buy); }
+@media (max-width: 860px) { .processing .scan { max-height: 38vh; } .processing .scan img { max-height: 38vh; width: 100%; object-fit: cover; object-position: right center; } }
