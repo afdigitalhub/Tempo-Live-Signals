@@ -406,7 +406,7 @@ function combineReports(results, hints = {}) {
     chosen = best(completed);
     decision = 'WAIT';
     confidence = Math.max(50, Math.min(80, avg(completed)));
-    reasons.push(`The AI engines disagree: ${votes.BUY.length} ${votes.BUY.length > 1 ? 'see' : 'sees'} a BUY and ${votes.SELL.length} ${votes.SELL.length > 1 ? 'see' : 'sees'} a SELL.`);
+    reasons.push('The two analyses disagree: one sees a BUY and the other a SELL.');
   } else {
     const dir = votes.BUY.length ? 'BUY' : votes.SELL.length ? 'SELL' : null;
     if (dir && votes[dir].length > n / 2) {
@@ -417,7 +417,7 @@ function combineReports(results, hints = {}) {
       chosen = best(votes[dir]);
       decision = 'WAIT';
       confidence = avg(votes.WAIT);
-      reasons.push(`Only ${votes[dir].length} of ${n} AI engines see a ${dir}; the others say wait.`);
+      reasons.push(`Only ${votes[dir].length} of ${n} analyses see a ${dir}; the others say wait.`);
     } else {
       chosen = best(votes.WAIT);
       decision = 'WAIT';
@@ -432,7 +432,7 @@ function combineReports(results, hints = {}) {
       const lo = Math.min(...prices);
       const hi = Math.max(...prices);
       if (lo > 0 && (hi - lo) / lo > 0.004) {
-        reasons.push(`The AI engines read different current prices (${lo} and ${hi}) from this screenshot, so the levels cannot be trusted. Upload a sharper screenshot with the price scale visible.`);
+        reasons.push(`The analyses read different current prices (${lo} and ${hi}) from this screenshot, so the levels cannot be trusted. Upload a sharper screenshot with the price scale visible.`);
         decision = 'WAIT';
         confidence = Math.max(50, Math.min(80, avg(completed)));
       }
@@ -458,7 +458,7 @@ function combineReports(results, hints = {}) {
   report.engines = engines;
   report.failedEngines = failed;
   const agree = completed.filter((o) => o.decision === decision).length;
-  report.consensus = n > 1 ? `${agree} of ${n} TEMPOFX AI engines agree on ${decision}.` : 'Analysed by TEMPOFX AI.';
+  report.consensus = n > 1 ? `Double-checked: ${agree} of ${n} analyses agree on ${decision}.` : '';
 
   return { status: 'completed', instrument: chosen.instrument, timeframe: chosen.timeframe, decision, confidence, report, model: ok.map((o) => o.model).join(' + ') };
 }

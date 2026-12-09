@@ -429,5 +429,6 @@ test('members never see the names of the outside AI services', async () => {
   const text = JSON.stringify(r);
   assert.ok(!/gemini|openai|chatgpt|claude|gpt-|openrouter/i.test(text), text);
   assert.deepEqual(r.engines.map((e) => e.name), ['Engine A', 'Engine B']);
-  assert.equal(r.consensus, 'Analysed by TEMPOFX AI.');
+  assert.equal(r.consensus, '');
+  assert.ok(!/TEMPOFX AI/.test(text));
 });

@@ -94,7 +94,7 @@ function reportView(a, { onRerun, onDelete, onOutcome, user }) {
       leaning ? h('div', { class: `r-pending ${leaning}` }, `Pending ${leaning} setup`) : null),
     leaning
       ? h('div', { class: `r-conf ${leaning}` }, h('b', null, pct(setupScore)), h('span', null, `${leaning} setup strength`))
-      : h('div', { class: `r-conf ${d}` }, h('b', null, pct(r.confidence.score)), h('span', null, d === 'WAIT' ? 'Confidence to wait' : 'AI confidence')));
+      : h('div', { class: `r-conf ${d}` }, h('b', null, pct(r.confidence.score)), h('span', null, d === 'WAIT' ? 'Confidence to wait' : 'Confidence')));
 
   const summary = r.summary ? h('p', { class: 'r-summary' }, r.summary) : null;
 
@@ -127,10 +127,9 @@ function reportView(a, { onRerun, onDelete, onOutcome, user }) {
     : null;
   const downgrade = null;
 
-  const engines = Array.isArray(r.engines) && r.engines.length
-    ? h('div', { class: 'r-engines' },
-        h('span', { class: 'r-consensus' }, r.consensus || ''),
-        h('div', { class: 'engine-chips' }, r.engines.map((e) => h('span', { class: `engine-chip ${e.decision || 'none'}` }, e.name, e.decision ? `: ${e.decision}` : ''))))
+  // Only the plain "double-checked" line is shown: no engine or AI names.
+  const engines = r.consensus && /^Double-checked/.test(r.consensus)
+    ? h('div', { class: 'r-engines' }, h('span', { class: 'r-consensus' }, icon('check'), r.consensus))
     : null;
 
   const side = d === 'BUY' || d === 'SELL' ? d : leaning;

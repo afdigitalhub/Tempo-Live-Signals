@@ -75,10 +75,12 @@ async function processAnalysis(id) {
   }
 }
 
-// Members see TEMPOFX AI only: the names of the outside AI services stay private.
+// Members see the analysis only: the names of the outside AI services stay private.
 const VENDOR_RE = /\b(?:Google Gemini|OpenAI ChatGPT|Anthropic Claude|OpenRouter|OpenAI|ChatGPT|Gemini|Claude|GPT(?:-[\w.-]+)?|gemini-[\w.-]+)\b/gi;
 function brandSafe(v, key) {
-  if (typeof v === 'string') return v.replace(VENDOR_RE, 'TEMPOFX AI').replace(/(TEMPOFX AI)(?:,? (?:and )?TEMPOFX AI)+/g, '$1');
+  if (typeof v === 'string') {
+    return v.replace(/Analysed by [^.]*\./g, '').replace(VENDOR_RE, 'the analysis').replace(/(the analysis)(?:,? (?:and )?the analysis)+/gi, '$1').replace(/^the analysis/, 'The analysis').trim();
+  }
   if (Array.isArray(v)) return v.map((x) => brandSafe(x, key));
   if (v && typeof v === 'object') {
     const out = {};

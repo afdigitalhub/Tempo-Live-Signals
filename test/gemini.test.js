@@ -192,7 +192,7 @@ test('two engines agreeing on SELL raise confidence slightly', () => {
   const out = combineReports([tag('A', sellReading()), tag('B', sellReading())]);
   assert.equal(out.decision, 'SELL');
   assert.equal(out.confidence, 95);
-  assert.equal(out.report.consensus, '2 of 2 TEMPOFX AI engines agree on SELL.');
+  assert.equal(out.report.consensus, 'Double-checked: 2 of 2 analyses agree on SELL.');
 });
 
 test('engines that disagree on direction give WAIT', () => {
@@ -212,7 +212,7 @@ test('three engines: two SELL and one WAIT gives SELL', () => {
   const wait = sellReading({ top: { decision: 'WAIT' } });
   const out = combineReports([tag('A', sellReading()), tag('B', sellReading()), tag('C', wait)]);
   assert.equal(out.decision, 'SELL');
-  assert.equal(out.report.consensus, '2 of 3 TEMPOFX AI engines agree on SELL.');
+  assert.equal(out.report.consensus, 'Double-checked: 2 of 3 analyses agree on SELL.');
 });
 
 test('if every engine fails, the real reason is reported', () => {
