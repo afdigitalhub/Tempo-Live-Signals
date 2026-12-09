@@ -59,7 +59,7 @@ const config = {
     // Every AI engine with a key becomes part of the analysis brain. Keys are recognised by their prefix:
     // Google "AIza…"/"AQ.…", OpenAI "sk-…", Anthropic "sk-ant-…".
     const detect = (key) => (key.startsWith('AIza') || key.startsWith('AQ.') ? 'gemini' : key.startsWith('sk-ant-') ? 'anthropic' : key.startsWith('sk-') ? 'openai' : '');
-    const defaults = { gemini: 'gemini-3.5-flash', openai: 'gpt-5.1', anthropic: 'claude-sonnet-5-5' };
+    const defaults = { gemini: 'gemini-3.5-flash', openai: 'gpt-5-mini', anthropic: 'claude-sonnet-5-5' };
     const labels = { gemini: 'Google Gemini', openai: 'OpenAI ChatGPT', anthropic: 'Anthropic Claude' };
     const modelFor = (provider, wanted) => {
       const prefix = { gemini: 'gemini', openai: 'gpt', anthropic: 'claude' }[provider];

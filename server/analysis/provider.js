@@ -314,9 +314,13 @@ async function withGeminiModels(engine, run, { preferLight = false, hedgeMs = 0 
 }
 
 // ---------- OpenAI (ChatGPT) ----------
+// GPT-5 models think before answering; "low" keeps answers fast and cheap. Older models get no extra field.
+const oaExtra = (model) => (/^(gpt-5|o\d)/.test(String(model)) ? { reasoning_effort: 'low' } : {});
+
 async function openaiAnalyse(engine, { image, mime, hints }, timeoutMs) {
   const res = await post('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${engine.apiKey}`, 'content-type': 'application/json' }, {
     model: engine.model,
+    ...oaExtra(engine.model),
     response_format: { type: 'json_object' },
     messages: [
       { role: 'system', content: `${SYSTEM_PROMPT}\n\n${JSON_INSTRUCTION} It must follow this JSON Schema exactly:\n${JSON.stringify(SCHEMA)}` },
@@ -424,6 +428,7 @@ async function extractStructured({ image, mime, system, schema, text }, { timeou
       if (engine.provider === 'openai') {
         const res = await post('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${engine.apiKey}`, 'content-type': 'application/json' }, {
           model: engine.model,
+          ...oaExtra(engine.model),
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: `${system}\n\n${JSON_INSTRUCTION} It must follow this JSON Schema exactly:\n${JSON.stringify(schema)}` },
@@ -494,6 +499,7 @@ async function chatText({ system, messages }, { timeoutMs = 25_000 } = {}) {
       if (engine.provider === 'openai') {
         const res = await post('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${engine.apiKey}`, 'content-type': 'application/json' }, {
           model: engine.model,
+          ...oaExtra(engine.model),
           messages: [{ role: 'system', content: system }, ...messages.map((m) => ({ role: m.role, content: m.text }))],
         }, timeoutMs);
         if (!res.ok) throw commonError(engine, res.status, await res.text().catch(() => ''));

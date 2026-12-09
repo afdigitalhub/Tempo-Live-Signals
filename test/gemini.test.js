@@ -38,7 +38,7 @@ test.afterEach(() => {
 });
 
 test('every key becomes an engine of the brain, with the right model names', () => {
-  assert.deepEqual(config.ai.engines.map((e) => [e.provider, e.model]), [['gemini', 'gemini-3.5-flash'], ['openai', 'gpt-5.1']]);
+  assert.deepEqual(config.ai.engines.map((e) => [e.provider, e.model]), [['gemini', 'gemini-3.5-flash'], ['openai', 'gpt-5-mini']]);
   assert.deepEqual(config.services().ai.engines, ['Google Gemini', 'OpenAI ChatGPT']);
 });
 
@@ -55,7 +55,8 @@ test('all engines read the chart at the same time, each with the image and instr
   assert.equal(g.body.generationConfig.thinkingConfig.thinkingLevel, 'low');
   const o = calls.find((c) => c.url.includes('openai'));
   assert.equal(o.headers.authorization, 'Bearer sk-proj-test-only');
-  assert.equal(o.body.model, 'gpt-5.1');
+  assert.equal(o.body.model, 'gpt-5-mini');
+  assert.equal(o.body.reasoning_effort, 'low');
   assert.match(o.body.messages[1].content[1].image_url.url, /^data:image\/png;base64,/);
 });
 
