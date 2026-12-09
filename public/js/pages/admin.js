@@ -340,6 +340,48 @@ async function auditLog(el) {
   }
 }
 
+// The public About page, edited by the founder.
+async function aboutEditor(me) {
+  const box = h('section', { class: 'panel panel-pad', style: 'max-width:640px;margin-top:18px' }, loading(''));
+  try {
+    const { about: a } = await api.get('/api/public/about');
+    const field = (label, key, opts = {}) => {
+      const input = opts.area
+        ? h('textarea', { class: 'input', rows: opts.rows || 4, maxlength: opts.max, disabled: !me.isFounder }, a[key] || '')
+        : h('input', { class: 'input', maxlength: opts.max, value: a[key] || '', placeholder: opts.placeholder || '', disabled: !me.isFounder });
+      input.dataset.key = key;
+      return h('label', { class: 'field' }, h('span', null, label), input, opts.help ? h('small', null, opts.help) : null);
+    };
+    const fields = h('div', { class: 'form' },
+      field('Your name', 'name', { max: 60 }),
+      field('Title', 'title', { max: 120 }),
+      field('What you do', 'roles', { max: 200, help: 'Separate with commas. Each one shows as a tag.' }),
+      field('Location', 'location', { max: 60 }),
+      field('Headline', 'headline', { max: 120 }),
+      field('Your story', 'story', { area: true, rows: 10, max: 3000, help: 'Leave an empty line between paragraphs.' }),
+      field('Mission', 'mission', { area: true, rows: 3, max: 400 }),
+      field('WhatsApp number', 'whatsapp', { max: 20, placeholder: '233 59 765 2414', help: 'With country code. Leave empty to hide the button.' }),
+      field('Telegram link', 'telegram', { max: 120, placeholder: 'https://t.me/yourchannel' }),
+      field('Instagram link', 'instagram', { max: 120, placeholder: 'https://instagram.com/yourname' }),
+      field('TikTok link', 'tiktok', { max: 120, placeholder: 'https://tiktok.com/@yourname' }));
+    const save = h('button', { class: 'btn btn-primary', type: 'button', disabled: !me.isFounder, onclick: async () => {
+      const body = {};
+      fields.querySelectorAll('[data-key]').forEach((i) => { body[i.dataset.key] = i.value; });
+      save.disabled = true;
+      try { await api.put('/api/admin/about', body); toast('About page updated', 'ok'); } catch (err) { toast(err.message, 'error'); }
+      save.disabled = false;
+    } }, 'Save About page');
+    clear(box,
+      h('div', { class: 'panel-head' }, h('h2', null, 'About page'), h('a', { class: 'btn btn-ghost btn-sm', href: '/about', 'data-link': true }, 'View page')),
+      h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'Anyone can read this page, even before signing up. Your photo is your profile photo; change it on your Account page.'),
+      fields,
+      me.isFounder ? h('div', { class: 'form-actions' }, save) : null);
+  } catch (err) {
+    clear(box, errorBlock(err.message));
+  }
+  return box;
+}
+
 async function settings(el, me) {
   clear(el, loading());
   try {
@@ -380,6 +422,7 @@ async function settings(el, me) {
           h('label', { class: 'field' }, h('span', null, 'Verification price'), vprice),
           h('label', { class: 'field' }, h('span', null, 'Currency'), vcur)),
         me.isFounder ? h('div', { class: 'form-actions' }, save) : h('p', { class: 'muted' }, 'Only the founder can change these settings.'))));
+    el.append(await aboutEditor(me));
   } catch (err) {
     clear(el, errorBlock(err.message, () => settings(el, me)));
   }

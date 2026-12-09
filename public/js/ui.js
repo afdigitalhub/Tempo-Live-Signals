@@ -212,6 +212,7 @@ export const ACTIVITY_LABELS = {
   'plan.checkout_started': 'Opened checkout',
   'plan.activated': 'Payment received, plan switched on',
   'admin.plan_changed': 'Member plan changed',
+  'admin.about_updated': 'About page updated',
 };
 // Any action without a label still reads as words, never as code.
 export function activityLabel(action) {

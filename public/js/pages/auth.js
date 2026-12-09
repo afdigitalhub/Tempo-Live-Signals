@@ -81,6 +81,7 @@ function login(root, { navigate, setUser }) {
     h('a', { class: 'tour-link', href: '/register', 'data-link': true },
       h('span', { class: 'tour-play' }, h('span', { class: 'tri' })),
       h('span', null, h('b', null, 'New to TEMPOFX?'), h('small', null, 'Watch the 20-second tour and create your free account'))),
+    h('p', { class: 'auth-foot' }, h('a', { href: '/about', 'data-link': true }, 'About TEMPOFX and its founder')),
   ]));
   email.focus();
 }
@@ -129,6 +130,7 @@ function register(root, { navigate, setUser }) {
     tour(),
     form,
     h('p', { class: 'auth-foot' }, 'Already have an account? ', h('a', { href: '/login', 'data-link': true }, 'Sign in')),
+    h('p', { class: 'auth-foot' }, h('a', { href: '/about', 'data-link': true }, 'About TEMPOFX and its founder')),
   ]));
 }
 

@@ -22,6 +22,7 @@ const ROUTES = [
   { re: /^\/academy\/([a-z0-9-]{2,60})$/, page: 'academy', nav: 'academy', title: 'Academy', params: ['lesson'] },
   { re: /^\/account$/, page: 'account', nav: 'account', title: 'Account' },
   { re: /^\/plans$/, page: 'plans', nav: 'plans', title: 'Plans' },
+  { re: /^\/about$/, page: 'about', nav: 'about', title: 'About TEMPOFX' },
   { re: /^\/admin$/, page: 'admin', nav: 'admin', title: 'Command centre', admin: true },
 ];
 const PUBLIC = {
@@ -99,6 +100,7 @@ async function loadPage(name) {
     academy: () => import('./pages/academy.js'),
     account: () => import('./pages/account.js'),
     plans: () => import('./pages/plans.js'),
+    about: () => import('./pages/about.js'),
     admin: () => import('./pages/admin.js'),
   };
   return mods[name]();
@@ -112,7 +114,8 @@ function sidebar(active) {
       h('span', { class: 'brand-name' }, h('b', null, 'TEMPOFX'), h('small', null, 'Live signals'))),
     h('nav', { class: 'nav-group', 'aria-label': 'Main' },
       NAV.map((n) => h('a', { class: `nav-link ${active === n.key ? 'active' : ''}`, href: n.path, 'data-link': true, 'aria-current': active === n.key ? 'page' : null }, icon(n.icon), n.label)),
-      h('a', { class: `nav-link nav-plans ${active === 'plans' ? 'active' : ''}`, href: '/plans', 'data-link': true }, icon('crown'), u.unlimited || u.plan !== 'free' ? 'My plan' : 'Upgrade')),
+      h('a', { class: `nav-link nav-plans ${active === 'plans' ? 'active' : ''}`, href: '/plans', 'data-link': true }, icon('crown'), u.unlimited || u.plan !== 'free' ? 'My plan' : 'Upgrade'),
+      h('a', { class: `nav-link ${active === 'about' ? 'active' : ''}`, href: '/about', 'data-link': true }, icon('info'), 'About TEMPOFX')),
     u.isAdmin
       ? h('nav', { class: 'nav-group', 'aria-label': 'Founder' },
           h('a', { class: `nav-link ${active === 'admin' ? 'active' : ''}`, href: '/admin', 'data-link': true }, icon('shield'), 'Command centre'))
@@ -173,6 +176,16 @@ async function render() {
       state.user = null;
     }
     state.checked = true;
+  }
+
+  // About is readable by anyone; signed-in members see it inside the app.
+  if (path === '/about' && !state.user) {
+    unmountAssistant();
+    const mod = await loadPage('about');
+    if (renderId !== state.renderId) return;
+    clear(root);
+    state.cleanup = (await mod.render(root, { public: true, navigate })) || null;
+    return;
   }
 
   // Public screens
