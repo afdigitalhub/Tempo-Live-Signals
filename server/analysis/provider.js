@@ -503,6 +503,37 @@ async function analyseAll(args, { timeoutMs = 35_000 } = {}) {
 }
 const engineCooldown = new Map();
 
+// Joint review: when the engines disagree, one engine reads the chart again with both opinions in front of it
+// and acts as the deciding vote. Fastest healthy engine first; the other is the fallback.
+async function reviewChart(args, review, { timeoutMs = 16_000 } = {}) {
+  if (config.ai.provider === 'test-fixture') {
+    if (!config.isTest || !process.env.AI_TEST_FIXTURE_FILE) return null;
+    const data = JSON.parse(require('fs').readFileSync(process.env.AI_TEST_FIXTURE_FILE, 'utf8'));
+    return data.__review ? { engine: 'review', label: 'Joint review', model: 'test-fixture', raw: data.__review, ms: 5, review: true } : null;
+  }
+  const engines = config.ai.engines.filter((e) => !(engineCooldown.get(e.id) > Date.now()));
+  // The deciding vote goes to the strongest model: the full GPT-4.1 (not the mini) when GPT is connected, then Gemini.
+  const strong = (e) => {
+    if (e.provider !== 'openai') return e;
+    const viaRouter = /openrouter/i.test(e.baseUrl || '') || /^openai\//.test(e.model || '');
+    return { ...e, model: process.env.AI_REVIEW_MODEL || (viaRouter ? 'openai/gpt-4.1' : 'gpt-4.1') };
+  };
+  const ordered = [...engines.filter((e) => e.provider === 'openai').map(strong), ...engines.filter((e) => e.provider !== 'openai')];
+  const started = Date.now();
+  for (const engine of ordered) {
+    const left = timeoutMs - (Date.now() - started);
+    if (left < 4000) break;
+    try {
+      const engineArgs = { ...args, hints: { ...(args.hints || {}), review } };
+      const raw = await runEngine(engine, engineArgs, left);
+      return { engine: 'review', label: 'Joint review', model: engineArgs.usedModel || engine.model, raw, ms: Date.now() - started, review: true };
+    } catch (err) {
+      if (err && err.noCredit) engineCooldown.set(engine.id, Date.now() + 10 * 60 * 1000);
+    }
+  }
+  return null;
+}
+
 // Reads an image for another task (for example an MT5 account screenshot) and returns one JSON object.
 // Engines are tried one after another; the first good answer is used.
 async function extractStructured({ image, mime, system, schema, text }, { timeoutMs = 35_000 } = {}) {
@@ -662,6 +693,7 @@ function startHealthChecks(onResult) {
 }
 
 module.exports = {
+  reviewChart,
   analyseAll,
   chatText,
   extractStructured,

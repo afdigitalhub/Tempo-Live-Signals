@@ -432,3 +432,16 @@ test('members never see the names of the outside AI services', async () => {
   assert.equal(r.consensus, '');
   assert.ok(!/TEMPOFX AI/.test(text));
 });
+
+test('joint review: when the analyses disagree, a third reading settles it and findings are combined', async () => {
+  const wait = sellReading({ top: { decision: 'WAIT', reasons_for: ['Waiting for the retest'] } });
+  srv.setFixture({ __engines: [sellReading(), wait], __review: sellReading({ top: { reasons_for: ['Liquidity sweep above 1.0895 closed back inside', 'Bearish engulfing at resistance', 'Lower highs on H4'] } }) });
+  const { c } = await newUser('Review Trader');
+  const up = await c.upload('/api/analyses', fakePng());
+  const a = await waitForAnalysis(c, up.data.analysis.id);
+  assert.equal(a.decision, 'SELL', 'two of three readings say SELL');
+  assert.match(a.report.consensus, /2 of 3 analyses agree on SELL/);
+  assert.match(a.report.consensus, /joint review/);
+  assert.ok(a.report.reasonsFor.some((x) => /Liquidity sweep/.test(x)), 'the review\'s findings are merged in');
+  assert.ok(a.report.reasonsFor.some((x) => /Rejected 1.0895 twice/.test(x)));
+});

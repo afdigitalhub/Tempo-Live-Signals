@@ -8,7 +8,7 @@ const { HttpError, bad, notFound } = require('../lib/http');
 const { requireUser } = require('../lib/router');
 const { audit, UUID_RE, getConfig } = require('../lib/common');
 const { storeImage } = require('./profile');
-const { analyseAll, AnalysisError } = require('../analysis/provider');
+const { analyseAll, reviewChart, AnalysisError } = require('../analysis/provider');
 const { combineReports, normalizeInstrument, normalizeTimeframe } = require('../analysis/validate');
 const push = require('../lib/push');
 const news = require('../lib/news');
@@ -53,6 +53,12 @@ async function processAnalysis(id) {
   try {
     // All connected AI engines read the chart at the same time; their checked answers are combined.
     const results = await analyseAll({ image: row.data, mime: row.mime, hints });
+    // Joint review: when the analyses disagree, one reads the chart again with both opinions and casts the deciding vote.
+    const review = disagreement(results);
+    if (review && Date.now() - started < 28_000) {
+      const extra = await reviewChart({ image: row.data, mime: row.mime, hints }, review).catch(() => null);
+      if (extra) results.push(extra);
+    }
     // News Shield: no new BUY or SELL on a market that high-impact news is about to move.
     let out = combineReports(results, hints);
     if (out.status === 'completed') out = news.applyShield(out, await news.activeFor(out.instrument).catch(() => []));
@@ -152,6 +158,18 @@ function parseHints(get) {
   if (rawI && !instrument) throw bad('Instrument should look like EURUSD, XAUUSD or BTCUSD.');
   if (rawT && !/^(M\d{1,3}|H\d{1,2}|D1|W1|MN)$/.test(timeframe || '')) throw bad('Timeframe should look like M5, M15, H1, H4 or D1.');
   return { instrument, timeframe };
+}
+
+// Two or more analyses that answered with different decisions: a short brief of each, for the joint review.
+function disagreement(results) {
+  const good = results.filter((r) => r && !r.error && r.raw && r.raw.readable !== false && ['BUY', 'SELL', 'WAIT'].includes(r.raw.decision));
+  if (good.length < 2 || new Set(good.map((r) => r.raw.decision)).size < 2) return null;
+  const list = (a, n) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string').slice(0, n).map((x) => x.slice(0, 160)) : []);
+  const fmt = (v) => (typeof v === 'number' ? v : 'none');
+  return good.map((r, i) => {
+    const s = r.raw.setup || {};
+    return `Analyst ${String.fromCharCode(65 + i)} says ${r.raw.decision}: "${String(r.raw.summary || '').slice(0, 200)}" For: ${list(r.raw.reasons_for, 3).join('; ') || 'none'}. Against: ${list(r.raw.reasons_against, 2).join('; ') || 'none'}. Candles: ${list(r.raw.market && r.raw.market.candles, 3).join('; ') || 'none'}. Setup: entry ${fmt(s.entry_low)}-${fmt(s.entry_high)}, stop ${fmt(s.stop_loss)}, TP1 ${fmt(s.take_profit_1)}.`;
+  }).join(' ');
 }
 
 function register(router) {

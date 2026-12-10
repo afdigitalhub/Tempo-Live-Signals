@@ -384,7 +384,7 @@ function combineReports(results, hints = {}) {
       continue;
     }
     try {
-      ok.push({ ...buildReport(r.raw, hints), engine: r.label, model: r.model, ms: r.ms });
+      ok.push({ ...buildReport(r.raw, hints), engine: r.label, model: r.model, ms: r.ms, review: Boolean(r.review) });
     } catch (err) {
       failed.push({ engine: r.label, reason: 'Returned an unusable answer.' });
     }
@@ -479,6 +479,28 @@ function combineReports(results, hints = {}) {
   report.failedEngines = failed;
   const agree = completed.filter((o) => o.decision === decision).length;
   report.consensus = n > 1 ? `Double-checked: ${agree} of ${n} analyses agree on ${decision}.` : '';
+  if (completed.some((o) => o.review)) {
+    report.consensus = `${report.consensus} The first two disagreed, so a joint review re-read the chart and settled it.`.trim();
+    report.jointReview = true;
+  }
+  // When analyses agree, their findings are combined: every distinct reason and candle reading, strongest first.
+  if (decision !== 'WAIT' && votes[decision] && votes[decision].length > 1) {
+    const merge = (pick, cap) => {
+      const seen = new Set();
+      const out = [];
+      for (const o of [chosen, ...votes[decision].filter((x) => x !== chosen)]) {
+        for (const item of pick(o.report) || []) {
+          const key = String(item).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 40);
+          if (!key || seen.has(key)) continue;
+          seen.add(key);
+          out.push(item);
+        }
+      }
+      return out.slice(0, cap);
+    };
+    report.reasonsFor = merge((r) => r.reasonsFor, 6);
+    if (report.market) report.market = { ...report.market, candles: merge((r) => r.market && r.market.candles, 6) };
+  }
 
   return { status: 'completed', instrument: chosen.instrument, timeframe: chosen.timeframe, decision, confidence, report, model: ok.map((o) => o.model).join(' + ') };
 }

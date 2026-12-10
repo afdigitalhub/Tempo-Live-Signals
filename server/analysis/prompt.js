@@ -160,7 +160,10 @@ function userPrompt({ instrument, timeframe }, now = new Date()) {
   const ctx = marketContext(now);
   const market = `Context: it is now ${ctx.time}, ${ctx.weekend ? 'the weekend: forex, gold and index markets are closed (crypto and Deriv synthetic indices still trade), and a gap at the open can skip the entry.' : `during the ${ctx.session}.`} Weigh this like a professional: in quiet hours prefer range plays and tighter targets, in liquid hours breakouts and trend continuation are more reliable.`;
   const newsLine = typeof arguments[0].news === 'string' && arguments[0].news ? ` News: ${arguments[0].news}` : '';
-  return `Analyse this chart screenshot. ${hints.join(' ')} ${market}${newsLine} Respond with the report_chart_analysis tool.`.replace(/\s+/g, ' ').trim();
+  const review = typeof arguments[0].review === 'string' && arguments[0].review
+    ? ` Joint review: two senior analysts have already read this exact chart and DISAGREE. ${arguments[0].review} You are the head analyst. Re-read the chart yourself candle by candle, check every claim they made against what is actually visible, and decide which reading is right. Choose BUY or SELL only if the visible evidence clearly supports it after this check; if neither reading holds, choose WAIT and give the exact trigger. Do not split the difference.`
+    : '';
+  return `Analyse this chart screenshot. ${hints.join(' ')} ${market}${newsLine}${review} Respond with the report_chart_analysis tool.`.replace(/\s+/g, ' ').trim();
 }
 
 module.exports = { SYSTEM_PROMPT, REPORT_TOOL, userPrompt, marketContext };
