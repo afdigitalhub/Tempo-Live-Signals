@@ -47,6 +47,9 @@ async function overview(el) {
             svc('Payments', s.payments.configured, s.payments.configured
               ? `Paystack connected${s.payments.live ? '' : ' in TEST mode (no real money)'}. Plans and the blue check switch on automatically.`
               : 'Paystack is not connected yet. Add the secret key on Render to open payments.'),
+            svc('WhatsApp assistant bot', s.whatsappBot && s.whatsappBot.configured, s.whatsappBot && s.whatsappBot.configured
+              ? 'Connected. Everyone who messages the TEMPOFX WhatsApp number gets an answer at any time.'
+              : 'Not connected yet. Finish the Meta WhatsApp setup and add its keys on Render.'),
             svc('Telegram assistant bot', s.telegramBot && s.telegramBot.configured, s.telegramBot && s.telegramBot.configured
               ? 'Connected. Everyone who messages the bot gets an answer at any time.'
               : 'Not connected yet. Create the bot with @BotFather and add its token on Render.'),

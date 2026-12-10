@@ -229,7 +229,7 @@ function tidy(text) {
     .slice(0, 3900);
 }
 
-async function botSystem(name, { group = false, isFounder = false } = {}) {
+async function botSystem(name, { group = false, isFounder = false, channel = 'Telegram' } = {}) {
   const { SYSTEM } = require('../routes/assistant');
   const p = await plans.prices();
   const pay = (await paymentsReady())
@@ -254,8 +254,8 @@ Live facts you can use (they are correct right now):
 - Market: ${ctx.weekend ? 'it is the weekend: forex, gold and index markets are closed (crypto and Deriv synthetic indices still trade).' : `the ${ctx.session} is running now.`} Sessions in Ghana time: Asian 00:00 to 07:00, London 07:00 to 16:00, New York 12:00 to 21:00, the busiest overlap 12:00 to 16:00.
 - ${newsLine}
 
-You are now answering on Telegram as the official TEMPOFX Assistant bot. The person may not have a TEMPOFX account yet.
-- Their Telegram first name is ${name}. Greet them by it.
+You are now answering on ${channel} as the official TEMPOFX Assistant. The person may not have a TEMPOFX account yet.
+- Their ${channel} name is ${name}. Greet them by their first name.
 - Keep answers short: 2 to 5 sentences, or a short numbered list. Plain text only: no markdown, no asterisks, no # headings, no tables.
 - The TEMPOFX app is ${appUrl()}. Sign-up is free. When someone wants signals, tell them to open the app and upload their chart in Analyse.
 - Prices right now: Pro ${cedis(p.pro.week)} a week, ${cedis(p.pro.month)} a month, ${cedis(p.pro.quarter)} for 3 months. Pro Max ${cedis(p.promax.week)} a week, ${cedis(p.promax.month)} a month, ${cedis(p.promax.quarter)} for 3 months. ${pay}
@@ -478,4 +478,4 @@ async function handleUpdate(update) {
   }
 }
 
-module.exports = { configured, setup, validSecret, handleUpdate, tidy, founderKey, _secret: secret };
+module.exports = { configured, setup, validSecret, handleUpdate, tidy, founderKey, fixedReply, aiReply, appUrl, CHANNEL, CONTACT_EMAIL, CONTACT_PHONE, _secret: secret };

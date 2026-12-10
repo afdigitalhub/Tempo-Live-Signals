@@ -57,6 +57,16 @@ const config = {
     // Only the automated tests may point this at a stand-in server.
     testBaseUrl: env === 'test' ? clean(process.env.TELEGRAM_TEST_BASE_URL) : '',
   },
+  // The TEMPOFX Assistant on WhatsApp (Meta's official Cloud API). The token and secret stay on the server.
+  whatsapp: {
+    token: clean(process.env.WHATSAPP_TOKEN),
+    phoneNumberId: clean(process.env.WHATSAPP_PHONE_NUMBER_ID),
+    appSecret: clean(process.env.WHATSAPP_APP_SECRET),
+    verifyToken: clean(process.env.WHATSAPP_VERIFY_TOKEN),
+    apiVersion: /^v\d{2}\.0$/.test(clean(process.env.WHATSAPP_API_VERSION)) ? clean(process.env.WHATSAPP_API_VERSION) : 'v24.0',
+    // Only the automated tests may point this at a stand-in server.
+    testBaseUrl: env === 'test' ? clean(process.env.WHATSAPP_TEST_BASE_URL) : '',
+  },
   marketData: {
     provider: clean(process.env.MARKET_DATA_PROVIDER),
     apiKey: clean(process.env.MARKET_DATA_API_KEY),
@@ -118,6 +128,7 @@ config.services = function services() {
       provider: config.paystack.secretKey ? 'Paystack' : null,
     },
     notifications: { configured: Boolean(config.push.publicKey && config.push.privateKey) },
+    whatsappBot: { configured: Boolean(config.whatsapp.token && config.whatsapp.phoneNumberId && config.whatsapp.appSecret && config.whatsapp.verifyToken) },
     telegramBot: { configured: /^\d{5,15}:[A-Za-z0-9_-]{30,60}$/.test(config.telegram.botToken) },
     broker: { configured: Boolean(config.metaapi.token), provider: config.metaapi.token ? 'MetaApi' : null },
     marketData: {

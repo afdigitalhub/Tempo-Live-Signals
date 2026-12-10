@@ -30,6 +30,7 @@ require('./routes/invite').register(router);
 require('./routes/push').register(router);
 require('./routes/news').register(router);
 require('./routes/telegram').register(router);
+require('./routes/whatsapp').register(router);
 require('./routes/admin').register(router);
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -110,7 +111,7 @@ async function handleApi(req, res, url, ctxBase) {
   if (found.methodNotAllowed) throw new HttpError(405, 'method_not_allowed', 'Method not allowed.');
 
   // Paystack's and Telegram's servers call their webhooks directly; each is protected by its own secret instead.
-  if (url.pathname !== '/api/paystack/webhook' && url.pathname !== '/api/telegram/bot') checkCsrf(req);
+  if (!['/api/paystack/webhook', '/api/telegram/bot', '/api/whatsapp/webhook'].includes(url.pathname)) checkCsrf(req);
   limiter.hit(`api:${ctxBase.ip}`, 600, 60 * 1000);
 
   const cookies = parseCookies(req.headers.cookie);
