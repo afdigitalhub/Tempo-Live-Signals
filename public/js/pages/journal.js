@@ -190,6 +190,49 @@ function statTable(title, rows, keyLabel = label) {
         h('td', { class: r.netPnl > 0 ? 'pos' : r.netPnl < 0 ? 'neg' : '' }, fmtMoney(r.netPnl, ''))))))));
 }
 
+// AI Coach: a plain-English review of the member's own trades, refreshed daily for Pro and weekly for Free.
+function coachPanel() {
+  const box = h('section', { class: 'panel panel-pad coach' }, loading('Loading your coach'));
+  const when = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const head = (sub) => h('div', { class: 'panel-head' },
+    h('div', null, h('h2', null, icon('academy'), ' AI Coach'), h('p', { class: 'muted coach-sub' }, sub)));
+
+  const draw = (s) => {
+    const btn = h('button', { class: 'btn btn-primary btn-sm', type: 'button', disabled: !s.canRefresh }, s.report ? 'Refresh my coaching' : 'Get my coaching');
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = 'Reading your trades…';
+      try {
+        draw(await api.post('/api/coach', {}));
+      } catch (err) {
+        toast(err.message, 'error');
+        btn.disabled = false;
+        btn.textContent = s.report ? 'Refresh my coaching' : 'Get my coaching';
+      }
+    });
+    const note = s.closedTrades < s.minTrades
+      ? `Log at least ${s.minTrades} closed trades and your coach will show what makes you money and what loses it. You have ${s.closedTrades} so far.`
+      : s.nextAt ? `Next report from ${when(s.nextAt)}.${s.refreshEvery === 'weekly' ? ' Pro members get a fresh report every day.' : ''}` : 'Your coach reads your last 90 days of closed trades.';
+    if (!s.report) {
+      return clear(box, head('Find out what makes you money and what loses it, from your own trades.'), h('p', { class: 'muted' }, note), h('div', { class: 'form-actions' }, btn));
+    }
+    const r = s.report;
+    clear(box,
+      head(`Based on your last ${s.tradeCount} closed trades · ${when(s.createdAt)}`),
+      h('p', { class: 'coach-headline' }, r.headline),
+      h('div', { class: 'coach-grid' },
+        r.leaks && r.leaks.length ? h('div', { class: 'coach-col leaks' }, h('h3', null, 'What is costing you'),
+          r.leaks.map((x) => h('div', { class: 'coach-item' }, h('div', { class: 'coach-item-head' }, h('b', null, x.title), x.cost ? h('span', { class: 'neg' }, x.cost) : null), h('p', null, x.detail)))) : null,
+        r.strengths && r.strengths.length ? h('div', { class: 'coach-col strengths' }, h('h3', null, 'What is working'),
+          r.strengths.map((x) => h('div', { class: 'coach-item' }, h('b', null, x.title), h('p', null, x.detail)))) : null),
+      h('div', { class: 'coach-rules' }, h('h3', null, 'Your rules for next week'), h('ol', null, (r.rules || []).map((x) => h('li', null, x)))),
+      r.focus ? h('p', { class: 'coach-focus' }, h('b', null, 'Focus this week: '), r.focus) : null,
+      h('div', { class: 'form-actions coach-actions' }, h('span', { class: 'faint' }, note), btn));
+  };
+  api.get('/api/coach').then(draw).catch((err) => clear(box, errorBlock(err.message)));
+  return box;
+}
+
 export async function render(root, ctx) {
   const state = { filters: {}, opts: null };
   const statsEl = h('div');
@@ -298,6 +341,7 @@ export async function render(root, ctx) {
     h('div', { class: 'page-head' },
       h('div', null, h('h1', null, 'Trading journal'), h('p', { class: 'lede' }, 'Every trade, your reasons, emotions and lessons. Exness trades are added automatically when your account is connected.')),
       h('div', { class: 'form-actions' }, exportLink, h('button', { class: 'btn btn-primary btn-sm', onclick: () => openForm(null, { ...state.opts, strategies: state.strategies || [] }, refresh) }, '+ Add trade'))),
+    coachPanel(),
     statsEl,
     h('section', { class: 'panel panel-pad' }, h('div', { class: 'panel-head' }, h('h2', null, 'Trades')), filterBar, listEl));
   refresh();

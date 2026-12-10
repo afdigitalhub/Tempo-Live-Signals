@@ -26,7 +26,7 @@ const PLANS = {
     features: [
       '3 chart analyses to try TEMPOFX',
       'Live charts, calendar, calculators and sessions',
-      'Trading journal',
+      'Trading journal with a weekly AI Coach report',
       'Academy: Module 1',
       'Assistant: 10 messages a day',
     ],
@@ -44,6 +44,7 @@ const PLANS = {
       '15 chart analyses every day',
       'Entry, stop loss, TP1, TP2, lot size and trade plan',
       'Signal performance report: your hit rate by pair, timeframe, session and confidence',
+      'AI Coach every day: what makes you money, what loses it, and your rules for next week',
       'Your own live chart: drawing tools, 6 chart types, indicators and pairs, saved to your account',
       'Full Academy, every module',
       'MT5 account dashboard from screenshots',

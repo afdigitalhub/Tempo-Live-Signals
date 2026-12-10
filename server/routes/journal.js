@@ -7,6 +7,9 @@ const { audit, UUID_RE, str } = require('../lib/common');
 const { computeStats } = require('../lib/stats');
 const { storeImage } = require('./profile');
 const { normalizeInstrument } = require('../analysis/validate');
+const coach = require('../lib/coach');
+const plans = require('../lib/plans');
+const { limiter } = require('../lib/security');
 
 const SESSIONS = ['asian', 'london', 'new_york', 'overlap', 'other'];
 const TIMEFRAMES = ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1', 'W1'];
@@ -168,6 +171,37 @@ function csvCell(v) {
 }
 
 function register(router) {
+  // AI Coach: how often a member can ask for a fresh report.
+  const coachEveryMs = (u) => (plans.isStaff(u) ? 10 * 60 * 1000 : plans.atLeast(u, 'pro') ? 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000);
+  async function coachState(user) {
+    const last = await db.one('SELECT report, trade_count, created_at FROM coach_reports WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1', [user.id]);
+    const closed = await db.one("SELECT count(*)::int AS n FROM journal_trades WHERE user_id = $1 AND status = 'closed' AND pnl IS NOT NULL AND closed_at > now() - interval '90 days'", [user.id]);
+    const nextAt = last ? new Date(new Date(last.created_at).getTime() + coachEveryMs(user)) : null;
+    return {
+      report: last ? last.report : null,
+      tradeCount: last ? last.trade_count : 0,
+      createdAt: last ? last.created_at : null,
+      closedTrades: closed.n,
+      minTrades: coach.MIN_TRADES,
+      nextAt: nextAt && nextAt > new Date() ? nextAt.toISOString() : null,
+      canRefresh: closed.n >= coach.MIN_TRADES && (!nextAt || nextAt <= new Date()),
+      refreshEvery: plans.isStaff(user) ? 'staff' : plans.atLeast(user, 'pro') ? 'daily' : 'weekly',
+    };
+  }
+  router.get('/api/coach', requireUser, async (ctx) => coachState(ctx.user));
+  router.post('/api/coach', requireUser, async (ctx) => {
+    limiter.hit(`coach:${ctx.user.id}`, 6, 60 * 60 * 1000);
+    const state = await coachState(ctx.user);
+    if (state.closedTrades < coach.MIN_TRADES) throw bad(`Log at least ${coach.MIN_TRADES} closed trades first. You have ${state.closedTrades}.`);
+    if (!state.canRefresh) throw bad(`Your next coaching report is ready from ${new Date(state.nextAt).toUTCString().slice(0, 22)} GMT.${state.refreshEvery === 'weekly' ? ' Pro members get a fresh report every day.' : ''}`);
+    const facts = await coach.buildFacts(ctx.user.id);
+    if (!facts.enough) throw bad(`Log at least ${coach.MIN_TRADES} closed trades first.`);
+    const report = await coach.writeReport(facts);
+    await db.query('INSERT INTO coach_reports (user_id, trade_count, report) VALUES ($1, $2, $3)', [ctx.user.id, facts.count, JSON.stringify(report)]);
+    await audit(ctx, 'coach.report', { details: { trades: facts.count, by: report.by } });
+    return coachState(ctx.user);
+  });
+
   router.get('/api/journal/options', requireUser, async () => ({ sessions: SESSIONS, timeframes: TIMEFRAMES, emotions: EMOTIONS, mistakes: MISTAKES }));
 
   router.get('/api/journal', requireUser, async (ctx) => {
