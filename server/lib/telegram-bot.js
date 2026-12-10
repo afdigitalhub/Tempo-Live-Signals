@@ -235,7 +235,24 @@ async function botSystem(name, { group = false, isFounder = false } = {}) {
   const pay = (await paymentsReady())
     ? 'Payment is inside the app with mobile money (MTN, Telecel, AirtelTigo) or Visa/Mastercard; the plan switches on in seconds.'
     : `Online payment inside the app is opening soon; until then people who want to join can message the TEMPOFX team (${CONTACT_EMAIL}, WhatsApp ${CONTACT_PHONE}).`;
+  const { marketContext } = require('../analysis/prompt');
+  const news = require('./news');
+  const now = new Date();
+  const ctx = marketContext(now);
+  const ghana = now.toLocaleString('en-GB', { timeZone: 'Africa/Accra', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
+  let newsLine = 'No high-impact news is in the TEMPOFX News Shield for the next 7 days.';
+  try {
+    const list = (await news.upcoming(24 * 7, now)).filter((e) => e.impact === 'high').slice(0, 6);
+    if (list.length) {
+      newsLine = `High-impact news in the TEMPOFX News Shield (times in Ghana/GMT): ${list.map((e) => `${e.title} (${e.currency}) on ${new Date(e.at).toLocaleString('en-GB', { timeZone: 'Africa/Accra', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true })}${e.active ? `, shield ON now (${e.phase})` : ''}`).join('; ')}.`;
+    }
+  } catch { /* news is optional */ }
   return `${SYSTEM}
+
+Live facts you can use (they are correct right now):
+- Time in Ghana (GMT, the same as UTC): ${ghana}. When asked the time or date, answer with this, and convert to another time zone if asked.
+- Market: ${ctx.weekend ? 'it is the weekend: forex, gold and index markets are closed (crypto and Deriv synthetic indices still trade).' : `the ${ctx.session} is running now.`} Sessions in Ghana time: Asian 00:00 to 07:00, London 07:00 to 16:00, New York 12:00 to 21:00, the busiest overlap 12:00 to 16:00.
+- ${newsLine}
 
 You are now answering on Telegram as the official TEMPOFX Assistant bot. The person may not have a TEMPOFX account yet.
 - Their Telegram first name is ${name}. Greet them by it.
