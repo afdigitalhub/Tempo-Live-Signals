@@ -109,8 +109,8 @@ async function handleApi(req, res, url, ctxBase) {
   if (!found) throw new HttpError(404, 'not_found', 'Not found.');
   if (found.methodNotAllowed) throw new HttpError(405, 'method_not_allowed', 'Method not allowed.');
 
-  // Paystack's server calls the webhook directly; it is protected by its signature instead.
-  if (url.pathname !== '/api/paystack/webhook') checkCsrf(req);
+  // Paystack's and Telegram's servers call their webhooks directly; each is protected by its own secret instead.
+  if (url.pathname !== '/api/paystack/webhook' && url.pathname !== '/api/telegram/bot') checkCsrf(req);
   limiter.hit(`api:${ctxBase.ip}`, 600, 60 * 1000);
 
   const cookies = parseCookies(req.headers.cookie);
@@ -223,6 +223,8 @@ function start() {
   return new Promise((resolve) => {
     server.listen(config.port, () => {
       log({ level: 'info', msg: 'TEMPOFX LIVE SIGNALS started', port: config.port, env: config.env, services: config.services() });
+      const bot = require('./lib/telegram-bot');
+      if (bot.configured() && (config.isProd || config.telegram.testBaseUrl)) bot.setup();
       if (!config.isTest && config.services().ai.configured) {
         require('./analysis/provider').startHealthChecks((r) => {
           config.aiProbe = { ...r, at: new Date().toISOString() };

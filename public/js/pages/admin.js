@@ -47,6 +47,9 @@ async function overview(el) {
             svc('Payments', s.payments.configured, s.payments.configured
               ? `Paystack connected${s.payments.live ? '' : ' in TEST mode (no real money)'}. Plans and the blue check switch on automatically.`
               : 'Paystack is not connected yet. Add the secret key on Render to open payments.'),
+            svc('Telegram assistant bot', s.telegramBot && s.telegramBot.configured, s.telegramBot && s.telegramBot.configured
+              ? 'Connected. Everyone who messages the bot gets an answer at any time.'
+              : 'Not connected yet. Create the bot with @BotFather and add its token on Render.'),
             svc('Live prices and news calendar', true, 'TradingView, free and live.'),
             svc('Password help', true, s.email.configured ? 'Reset links are emailed automatically.' : 'Requests appear under Members. Tap "Create reset link" and send it.'),
             svc('Server', true, `Up for ${Math.round(o.health.uptimeSeconds / 60)} minutes, using ${o.health.memoryMb} MB of memory.`)))));

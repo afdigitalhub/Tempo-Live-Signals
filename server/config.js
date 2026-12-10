@@ -51,6 +51,12 @@ const config = {
     privateKey: clean(process.env.VAPID_PRIVATE_KEY),
     subject: clean(process.env.VAPID_SUBJECT) || 'mailto:hizroyalliltempo@gmail.com',
   },
+  // The TEMPOFX Assistant bot on Telegram. The token stays on the server.
+  telegram: {
+    botToken: clean(process.env.TELEGRAM_BOT_TOKEN),
+    // Only the automated tests may point this at a stand-in server.
+    testBaseUrl: env === 'test' ? clean(process.env.TELEGRAM_TEST_BASE_URL) : '',
+  },
   marketData: {
     provider: clean(process.env.MARKET_DATA_PROVIDER),
     apiKey: clean(process.env.MARKET_DATA_API_KEY),
@@ -112,6 +118,7 @@ config.services = function services() {
       provider: config.paystack.secretKey ? 'Paystack' : null,
     },
     notifications: { configured: Boolean(config.push.publicKey && config.push.privateKey) },
+    telegramBot: { configured: /^\d{5,15}:[A-Za-z0-9_-]{30,60}$/.test(config.telegram.botToken) },
     broker: { configured: Boolean(config.metaapi.token), provider: config.metaapi.token ? 'MetaApi' : null },
     marketData: {
       configured: Boolean(config.marketData.provider && config.marketData.apiKey),
