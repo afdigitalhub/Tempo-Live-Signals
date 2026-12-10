@@ -11,6 +11,7 @@ function shell(title, lede, ...body) {
       h('a', { class: 'legal-brand', href: '/', 'data-link': true }, h('img', { src: '/icons/mark.svg', alt: '' }), h('span', null, 'TEMPOFX ', h('em', null, 'Live signals'))),
       h('nav', { class: 'legal-nav', 'aria-label': 'TEMPOFX' },
         h('a', { href: '/pricing', 'data-link': true }, 'Pricing'),
+        h('a', { href: '/mentorship', 'data-link': true }, 'Mentorship'),
         h('a', { href: '/about', 'data-link': true }, 'About'),
         h('a', { href: '/login', 'data-link': true }, 'Sign in'))),
     h('h1', null, title),
@@ -23,6 +24,7 @@ export function footer() {
   return h('footer', { class: 'legal-foot' },
     h('nav', null,
       h('a', { href: '/pricing', 'data-link': true }, 'Pricing'),
+      h('a', { href: '/mentorship', 'data-link': true }, 'Mentorship'),
       h('a', { href: '/terms', 'data-link': true }, 'Terms'),
       h('a', { href: '/privacy', 'data-link': true }, 'Privacy'),
       h('a', { href: '/refunds', 'data-link': true }, 'Refunds'),
@@ -61,7 +63,60 @@ async function pricing(root) {
         'Your plan switches on automatically as soon as the payment is confirmed.',
         'Plans do not renew by themselves. Nothing is charged again unless you choose to renew.',
         d && d.verifyPrice ? `Verified blue check on your profile: ${money(d.verifyPrice)}, paid once.` : 'Verified blue check on your profile: a one-time payment.')),
+    sec('Private mentorship with the founder',
+      'Learn forex one-on-one with Adonle Fameye, founder of TEMPOFX: Beginner GH₵350 or Full course GH₵500, paid once.',
+      h('p', null, h('a', { href: '/mentorship', 'data-link': true }, 'See what each course covers'))),
     h('p', null, h('a', { class: 'btn btn-primary', href: '/register', 'data-link': true }, 'Create a free account'))));
+}
+
+export const MENTORSHIP = [
+  {
+    id: 'beginner',
+    name: 'Beginner',
+    price: 350,
+    tagline: 'Start forex from zero, the right way.',
+    points: [
+      'What forex is: pairs, pips, lots, spreads and leverage',
+      'Reading candlesticks and charts with confidence',
+      'Setting up MT5 or Exness and placing a trade with stop loss and take profit',
+      'Risk management: how much to risk so one trade never ruins you',
+      'Using TEMPOFX signals the professional way',
+    ],
+  },
+  {
+    id: 'full',
+    name: 'Full course',
+    price: 500,
+    tagline: 'Everything in Beginner, plus the complete TEMPOFX way of trading.',
+    points: [
+      'Everything in Beginner',
+      'Market structure, trend, support and resistance, supply and demand',
+      'Entry strategies and using several timeframes together',
+      'Trading big news safely: CPI, NFP and FOMC',
+      'Trading psychology and your own written trading plan',
+      'Reviewing your real trades together and fixing your mistakes',
+    ],
+  },
+];
+
+const waLink = (course) => `https://wa.me/${CONTACT.whatsapp}?text=${encodeURIComponent(`Hello Adonle, I want to join the TEMPOFX ${course.name} mentorship (GH₵${course.price}).`)}`;
+
+function mentorship(root) {
+  clear(root, shell('Private forex mentorship',
+    'Learn forex one-on-one with Adonle Fameye, founder of TEMPOFX. Real lessons, your questions answered, and a clear plan you can follow, whether you are starting from zero or want the full course.',
+    h('div', { class: 'price-grid mentor-grid' }, MENTORSHIP.map((c) => h('div', { class: `price-card mentor-${c.id}` },
+      h('h3', null, c.name),
+      h('p', { class: 'muted' }, c.tagline),
+      h('div', { class: 'price-rows' }, h('div', null, h('span', null, 'One-time payment'), h('b', null, `GH₵${c.price}`))),
+      h('ul', null, c.points.map((t) => h('li', null, icon('check'), t))),
+      h('a', { class: 'btn btn-primary mentor-book', href: waLink(c), target: '_blank', rel: 'noopener' }, icon('chat'), 'Book on WhatsApp')))),
+    sec('How it works', list(
+      'Tap "Book on WhatsApp" for the course you want. The founder replies personally.',
+      'You agree on your start date and lesson times together.',
+      'Pay once with Mobile Money. Your private lessons then run on WhatsApp or Telegram, one-on-one.',
+      'Prefer Telegram? Message @tempofx_founder.')),
+    sec('Honest promise', 'You learn real skills and a real method. No one can promise profits: trading carries a high risk of loss, and mentorship is education, not financial advice.'),
+    h('p', null, h('a', { class: 'btn', href: `https://t.me/tempofx_founder`, target: '_blank', rel: 'noopener' }, 'Message the founder on Telegram'))));
 }
 
 function terms(root) {
@@ -104,8 +159,9 @@ function refunds(root) {
 
 export async function render(root, ctx) {
   const page = ctx.page;
-  document.title = { pricing: 'Pricing', terms: 'Terms of service', privacy: 'Privacy policy', refunds: 'Refund policy' }[page] + ' | TEMPOFX SIGNALS';
+  document.title = { pricing: 'Pricing', mentorship: 'Private forex mentorship', terms: 'Terms of service', privacy: 'Privacy policy', refunds: 'Refund policy' }[page] + ' | TEMPOFX SIGNALS';
   if (page === 'pricing') return pricing(root);
+  if (page === 'mentorship') return mentorship(root);
   if (page === 'terms') return terms(root);
   if (page === 'privacy') return privacy(root);
   return refunds(root);

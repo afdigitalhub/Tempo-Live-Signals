@@ -70,7 +70,7 @@ test('WhatsApp bot: Meta verification, signatures, greeting menu, buttons and an
     assert.match(welcome.url, /\/v24\.0\/1234567890\/messages$/);
     assert.equal(welcome.payload.interactive.type, 'button');
     assert.match(welcome.payload.interactive.body.text, /^Hi Kwame Mensah, welcome to TEMPOFX/);
-    assert.deepEqual(welcome.payload.interactive.action.buttons.map((b) => b.reply.id), ['plans', 'how', 'vip']);
+    assert.deepEqual(welcome.payload.interactive.action.buttons.map((b) => b.reply.id), ['plans', 'mentorship', 'vip']);
 
     // Tapping "Plans" shows real prices with an Open TEMPOFX button.
     await deliver([msg({ type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'plans', title: 'Plans' } } })]);

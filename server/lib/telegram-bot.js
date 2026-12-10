@@ -84,6 +84,7 @@ const COMMANDS = [
   { command: 'plans', description: 'Plans and prices' },
   { command: 'vip', description: 'How to join the VIP group' },
   { command: 'how', description: 'How TEMPOFX signals work' },
+  { command: 'mentorship', description: 'Private forex mentorship with the founder' },
   { command: 'app', description: 'Open the TEMPOFX app' },
   { command: 'contact', description: 'Talk to the TEMPOFX team' },
 ];
@@ -127,6 +128,7 @@ function menu() {
     inline_keyboard: [
       [{ text: '📈 Open TEMPOFX', url: appUrl() }],
       [{ text: '💎 Plans and prices', callback_data: 'plans' }, { text: '👑 VIP group', callback_data: 'vip' }],
+      [{ text: '🎓 Private mentorship', callback_data: 'mentorship' }],
       [{ text: '🧠 How it works', callback_data: 'how' }, { text: '📣 Free channel', url: CHANNEL }],
       [{ text: '💬 Talk to the team', callback_data: 'contact' }],
     ],
@@ -169,6 +171,17 @@ async function fixedReply(kind, name) {
         + '3. Your private VIP invite appears on your Dashboard as soon as your plan is active.\n\n'
         + 'For safety, the VIP link is never shared here or in public.',
       keyboard: back(),
+    };
+  }
+  if (kind === 'mentorship') {
+    return {
+      text: '🎓 Private forex mentorship with the founder\n\n'
+        + 'Learn forex one-on-one with Adonle Fameye, founder of TEMPOFX. One-time payment.\n\n'
+        + 'Beginner: GH₵350\nForex from zero: pairs, pips, lots and leverage, reading charts, setting up MT5 or Exness, stop loss and take profit, risk management and using TEMPOFX signals properly.\n\n'
+        + 'Full course: GH₵500\nEverything in Beginner, plus market structure, support and resistance, supply and demand, entry strategies, trading news safely (CPI, NFP, FOMC), trading psychology, your own trading plan and reviews of your real trades.\n\n'
+        + `To book, message the founder on WhatsApp ${CONTACT_PHONE} or Telegram @tempofx_founder. You agree your start date and lesson times together, and pay by Mobile Money.\n\n`
+        + 'Mentorship is education. Nobody can promise profits.',
+      keyboard: { inline_keyboard: [[{ text: '💬 Book on WhatsApp', url: `https://wa.me/233597652414?text=${encodeURIComponent('Hello Adonle, I want to join the TEMPOFX mentorship.')}` }], [{ text: '✈️ Book on Telegram', url: 'https://t.me/tempofx_founder' }], [{ text: '⬅️ Main menu', callback_data: 'menu' }]] },
     };
   }
   if (kind === 'how') {

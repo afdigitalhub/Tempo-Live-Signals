@@ -84,7 +84,7 @@ function sendLink(to, body) {
   });
 }
 
-const MENU = [['plans', '💎 Plans & prices'], ['how', '🧠 How it works'], ['vip', '👑 VIP group']];
+const MENU = [['plans', '💎 Plans & prices'], ['mentorship', '🎓 Mentorship'], ['vip', '👑 VIP group']];
 
 // Shows "read" and "typing…" to the person while the answer is being written.
 function typing(messageId) {
@@ -112,6 +112,8 @@ async function fixedTo(to, kind, name) {
   if (kind === 'start') {
     const text = fixed.text.replace('Type your question, or tap a button below.', `Type your question, or tap a button below.\n\nApp: ${brain.appUrl()}\nFree channel: ${brain.CHANNEL}`);
     await sendButtons(to, text, MENU);
+  } else if (kind === 'mentorship') {
+    await sendText(to, fixed.text);
   } else {
     await sendLink(to, fixed.text);
   }
@@ -139,7 +141,7 @@ async function handleMessage(msg, contacts) {
   if (msg.type === 'interactive' || msg.type === 'button') {
     const id = (msg.interactive && ((msg.interactive.button_reply && msg.interactive.button_reply.id) || (msg.interactive.list_reply && msg.interactive.list_reply.id)))
       || (msg.button && msg.button.payload) || '';
-    if (['plans', 'how', 'vip', 'contact', 'start'].includes(id)) {
+    if (['plans', 'how', 'vip', 'contact', 'start', 'mentorship'].includes(id)) {
       await fixedTo(to, id, name);
       return;
     }
@@ -166,7 +168,7 @@ async function handleMessage(msg, contacts) {
     return;
   }
   const lower = text.toLowerCase();
-  if (['plans', 'price', 'prices', 'vip', 'contact'].includes(lower)) {
+  if (['plans', 'price', 'prices', 'vip', 'contact', 'mentorship', 'how'].includes(lower)) {
     await fixedTo(to, lower.startsWith('pri') ? 'plans' : lower, name);
     return;
   }

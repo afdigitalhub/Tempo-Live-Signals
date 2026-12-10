@@ -1543,3 +1543,9 @@ body.tm-locked .bottomnav, body.tm-locked .ast-root { display: none !important; 
 .tg-card { display: grid; gap: 14px; }
 .tg-logo.vip { background: linear-gradient(135deg, #f6d68a, #b8862a); color: #1b1203; }
 .tg-vip-row[hidden] { display: none; }
+
+/* Private mentorship page */
+.mentor-grid .price-card { display: flex; flex-direction: column; }
+.mentor-grid .price-card ul { flex: 1; }
+.mentor-full { border-color: color-mix(in srgb, var(--accent, #2f8cff) 55%, transparent); }
+.mentor-book { margin-top: 14px; justify-content: center; gap: 8px; }

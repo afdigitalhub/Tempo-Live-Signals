@@ -225,3 +225,26 @@ test('Telegram bot in the VIP group: founder link, only the founder can add it, 
     tg.server.close();
   }
 });
+
+test('Telegram bot: mentorship button shows both courses and booking links', async () => {
+  resetDatabase();
+  const tg = await fakeTelegram();
+  const app = await startServer({ TELEGRAM_BOT_TOKEN: BOT_TOKEN, TELEGRAM_TEST_BASE_URL: tg.url });
+  const secret = crypto.createHmac('sha256', BOT_TOKEN).update('tempofx-telegram-webhook').digest('hex');
+  try {
+    await until(() => tg.calls.find((c) => c.method === 'getMe'));
+    await fetch(`${app.base}/api/telegram/bot`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': secret },
+      body: JSON.stringify({ update_id: 1, message: { chat: { id: 5, type: 'private' }, from: { id: 5, first_name: 'Kofi' }, text: '/mentorship' } }),
+    });
+    const m = await until(() => tg.calls.find((c) => c.method === 'sendMessage'));
+    assert.match(m.payload.text, /Beginner: GH₵350/);
+    assert.match(m.payload.text, /Full course: GH₵500/);
+    assert.ok(m.payload.reply_markup.inline_keyboard.flat().some((b) => /^https:\/\/wa\.me\/233597652414/.test(b.url)));
+    assert.ok(tg.calls.find((c) => c.method === 'setMyCommands').payload.commands.some((c) => c.command === 'mentorship'));
+  } finally {
+    await app.stop();
+    tg.server.close();
+  }
+});

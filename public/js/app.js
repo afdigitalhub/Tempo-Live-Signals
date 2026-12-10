@@ -123,6 +123,7 @@ function sidebar(active) {
       NAV.map((n) => h('a', { class: `nav-link ${active === n.key ? 'active' : ''}`, href: n.path, 'data-link': true, 'aria-current': active === n.key ? 'page' : null }, icon(n.icon), n.label)),
       h('a', { class: `nav-link nav-plans ${active === 'plans' ? 'active' : ''}`, href: '/plans', 'data-link': true }, icon('crown'), u.unlimited || u.plan !== 'free' ? 'My plan' : 'Upgrade'),
       h('a', { class: `nav-link ${active === 'invite' ? 'active' : ''}`, href: '/invite', 'data-link': true }, icon('heart'), 'Invite friends'),
+      h('a', { class: 'nav-link nav-mentor', href: '/mentorship', 'data-link': true }, icon('academy'), 'Private mentorship'),
       h('a', { class: `nav-link ${active === 'about' ? 'active' : ''}`, href: '/about', 'data-link': true }, icon('info'), 'About TEMPOFX')),
     u.isAdmin
       ? h('nav', { class: 'nav-group', 'aria-label': 'Founder' },
@@ -187,7 +188,7 @@ async function render() {
   }
 
   // Business pages (pricing, terms, privacy, refunds) are public for everyone.
-  const LEGAL = { '/pricing': 'pricing', '/terms': 'terms', '/privacy': 'privacy', '/refunds': 'refunds' };
+  const LEGAL = { '/pricing': 'pricing', '/mentorship': 'mentorship', '/terms': 'terms', '/privacy': 'privacy', '/refunds': 'refunds' };
   if (LEGAL[path]) {
     unmountAssistant();
     const mod = await loadPage('legal');
