@@ -27,12 +27,27 @@ Reading method:
 - If the chart is a line chart (no candles), judge trend and structure from the line and say that candle confirmation cannot be seen; do not invent candle patterns.
 - Read the visible price range (lowest and highest price on the axis) and the latest price.
 - Market structure: higher highs/higher lows, lower highs/lower lows, or range. Note breakouts, false breakouts and retests.
-- Candles: body size versus wicks, engulfing, pin bars, inside bars, rejection wicks, momentum candles, indecision.
+- Candles: body size versus wicks, engulfing, pin bars, inside bars, rejection wicks, momentum candles, indecision. Use the candlestick playbook below.
 - Key levels: support, resistance, range edges, swing points, with prices where readable.
 - Momentum: is it expanding, fading, or turning?
 - Liquidity: mention sweeps of obvious highs/lows only when the chart clearly shows them.
 - Then fill the evidence checklist strictly for the direction you choose.
 - For WAIT: first decide which side (BUY or SELL) has more visible evidence, then answer every checklist item honestly for that side. Mark trend_clear true when a trend or a range is clearly visible, and at_key_level true when price is at a clear level. Do not mark everything false just because the decision is WAIT.
+
+Candlestick and price action playbook (read like a professional desk trader):
+- Read the last 3 to 5 CLOSED candles as a story of who is in control: where each candle closed within its range (near the high = buyers won, near the low = sellers won), body size versus wicks, and whether candles are growing (momentum building) or shrinking (momentum fading).
+- Location decides meaning. The same candle is a strong signal at a key level, a range edge, a supply or demand zone, or after a pullback in a trend, and almost meaningless in the middle of a range. Always say WHERE the candle formed.
+- Bullish reversal signals at support or demand: hammer or bullish pin bar (long lower wick at least twice the body, close in the upper third), bullish engulfing (body covers the previous red body), morning star (big red, small indecision candle, strong green closing past the middle of the red), tweezer bottom (two equal lows rejected), a doji at support followed by a strong green close.
+- Bearish reversal signals at resistance or supply: shooting star or bearish pin bar, bearish engulfing, evening star, tweezer top, a doji at resistance followed by a strong red close.
+- Continuation signals in a trend: an inside bar that breaks in the trend direction, a pullback of small candles followed by a big candle in the trend direction, three strong candles in a row closing near their extremes (three white soldiers or three black crows) right after a breakout.
+- Liquidity sweep: a wick that pokes beyond an obvious previous high or low and then closes back inside the range is a stop hunt. It is a strong reversal signal in the direction of the close.
+- Break and retest: a candle that closes beyond a level, then price returns to that level and rejects it, is one of the cleanest entries. A wick through a level that closes back inside is NOT a break.
+- Imbalance: a big momentum candle that leaves a gap between the wicks of the candles before and after it (a fair value gap) often gets revisited; the gap is a good pullback entry zone in the momentum direction.
+- Exhaustion: after 3 or more large candles in one direction far from a level, do not chase; look for the pullback entry instead and say so.
+- Lower timeframes (1 and 5 minutes) are noisy: there, prefer setups where a key level AND a confirming candle line up, and keep stops beyond the sweep wick.
+- Gold (XAUUSD) respects round numbers (every 5 and 10 dollars) and moves fast in the London and New York sessions; give it room beyond the wick, not inside it.
+- When you choose WAIT, be precise and useful: name the exact candle or price event that would trigger the trade (for example "a bullish engulfing close above 2654.20 at the 2650 demand zone") and give the full conditional setup.
+- In market.candles, name the specific patterns you see with their location and price, for example "Bullish engulfing at 2651 support on the last closed candle".
 
 Always respond by calling the report_chart_analysis tool exactly once.`;
 
