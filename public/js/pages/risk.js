@@ -12,6 +12,13 @@ function savedRisk() {
 function saveRisk(v) {
   try { localStorage.setItem('tfx-risk', String(v)); } catch { /* storage unavailable */ }
 }
+// Exness Standard Cent accounts trade 1/100 of a normal lot, which lets small balances keep risk at 1 to 2%.
+function savedCent() {
+  try { return localStorage.getItem('tfx-account') === 'cent'; } catch { return false; }
+}
+function saveCent(v) {
+  try { localStorage.setItem('tfx-account', v ? 'cent' : 'standard'); } catch { /* storage unavailable */ }
+}
 
 // Latest balance from the trader's saved MT5 screenshots, if any.
 function knownBalance() {
@@ -45,9 +52,10 @@ const floor2 = (x) => Math.floor(x * 100 + 1e-9) / 100;
 const money = (x) => `$${Math.abs(x).toFixed(2)}`;
 
 // All the numbers for one balance and risk level.
-export function sizeTrade({ symbol, setup, balance, riskPct }) {
+export function sizeTrade({ symbol, setup, balance, riskPct, cent = false }) {
   const entry = (setup.entryLow + setup.entryHigh) / 2;
-  const perLot = usdPerPointPerLot(symbol, entry);
+  const base = usdPerPointPerLot(symbol, entry);
+  const perLot = base && cent ? base / 100 : base;
   if (!perLot || !(balance > 0)) return null;
   const stopDist = Math.abs(entry - setup.stopLoss);
   if (!(stopDist > 0)) return null;
@@ -77,6 +85,8 @@ export function riskPanel({ report, side }) {
   const sell = side === 'SELL';
   const supported = usdPerPointPerLot(report.instrument, (s.entryLow + s.entryHigh) / 2) !== null;
   let riskPct = savedRisk();
+  let cent = savedCent();
+  const accountChips = [['standard', 'Standard'], ['cent', 'Cent']].map(([v, label]) => h('button', { type: 'button', class: `chip ${(v === 'cent') === cent ? 'on' : ''}`, 'data-v': v }, label));
 
   const balanceInput = h('input', { class: 'input', type: 'number', inputmode: 'decimal', step: 'any', min: '0', placeholder: 'Your balance in USD', 'aria-label': 'Account balance in USD' });
   const chips = RISKS.map((v) => h('button', { type: 'button', class: `chip ${v === riskPct ? 'on' : ''}`, 'data-v': String(v) }, `${v}%`));
@@ -93,7 +103,7 @@ export function riskPanel({ report, side }) {
       out.append(h('p', { class: 'muted' }, 'Enter your balance to see the right lot size.'));
       return;
     }
-    const t = sizeTrade({ symbol: report.instrument, setup: s, balance, riskPct });
+    const t = sizeTrade({ symbol: report.instrument, setup: s, balance, riskPct, cent });
     if (!t) return;
     out.append(
       h('div', { class: 'risk-lot' }, h('span', null, 'Lot size'), h('b', null, t.lot.toFixed(2))),
@@ -104,10 +114,12 @@ export function riskPanel({ report, side }) {
     if (t.tooSmall && t.lossPct > Math.max(5, riskPct * 2)) {
       out.append(h('div', { class: 'alert alert-error risk-warn' },
         h('b', null, 'Too risky for this balance. '),
-        `Even the smallest lot (0.01) loses ${money(t.loss)}, which is ${t.lossPct.toFixed(1)}% of your balance. Skip this trade, or wait for a signal with a closer stop loss.`));
+        `Even the smallest lot (0.01) loses ${money(t.loss)}, which is ${t.lossPct.toFixed(1)}% of your balance. Skip this trade, or wait for a signal with a closer stop loss.`,
+        cent ? null : h('span', null, ' With a small balance, an Exness Standard Cent account lets you trade 100 times smaller: choose Cent above to see its lot size.')));
     } else if (t.tooSmall) {
       out.append(h('p', { class: 'muted risk-warn' }, `0.01 is the smallest lot, so this trade risks ${t.lossPct.toFixed(1)}% instead of ${riskPct}%.`));
     }
+    if (cent) out.append(h('p', { class: 'muted' }, 'Cent account: enter your balance in dollars (for example 11, not 1100). The lot size is for your Exness Cent account.'));
   }
 
   balanceInput.addEventListener('input', draw);
@@ -115,6 +127,12 @@ export function riskPanel({ report, side }) {
     riskPct = Number(c.dataset.v);
     saveRisk(riskPct);
     chips.forEach((x) => x.classList.toggle('on', x === c));
+    draw();
+  }));
+  accountChips.forEach((c) => c.addEventListener('click', () => {
+    cent = c.dataset.v === 'cent';
+    saveCent(cent);
+    accountChips.forEach((x) => x.classList.toggle('on', x === c));
     draw();
   }));
   knownBalance().then((b) => { if (b && !balanceInput.value) { balanceInput.value = String(b); draw(); } });
@@ -141,7 +159,8 @@ export function riskPanel({ report, side }) {
       h('h3', null, 'Your trade size'),
       h('div', { class: 'risk-inputs' },
         h('label', { class: 'field' }, h('span', null, 'Balance (USD)'), balanceInput),
-        h('div', { class: 'field' }, h('span', null, 'Risk per trade'), h('div', { class: 'chips' }, chips))),
+        h('div', { class: 'field' }, h('span', null, 'Risk per trade'), h('div', { class: 'chips' }, chips)),
+        h('div', { class: 'field' }, h('span', null, 'Account type'), h('div', { class: 'chips' }, accountChips))),
       out),
     h('section', { class: 'risk-plan' }, h('h3', null, 'Trade plan'), h('ol', { class: 'plan' }, steps)));
 }

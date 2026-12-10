@@ -37,3 +37,12 @@ test('a small account is warned when even 0.01 lot is too risky', () => {
   assert.equal(t.tooSmall, true);
   assert.ok(t.lossPct > 70);
 });
+
+test('a Cent account lets an $11 balance keep gold risk at about 2%', () => {
+  const std = risk.sizeTrade({ symbol: 'XAUUSD', setup: gold, balance: 11, riskPct: 2 });
+  assert.equal(std.tooSmall, true, 'on a standard account 0.01 lot is far too big');
+  const cent = risk.sizeTrade({ symbol: 'XAUUSD', setup: gold, balance: 11, riskPct: 2, cent: true });
+  assert.equal(cent.tooSmall, false);
+  assert.ok(cent.loss <= 0.22, `loss ${cent.loss} must stay within 2% of $11`);
+  assert.ok(cent.lot >= 0.01);
+});

@@ -4,7 +4,8 @@
 // It recalculates risk-to-reward, computes the confidence score, checks every price,
 // and downgrades BUY/SELL to WAIT whenever the evidence or the numbers do not hold up.
 
-const TRADE_THRESHOLD = 60; // minimum confidence for BUY or SELL
+const TRADE_THRESHOLD = 70; // minimum confidence for BUY or SELL: fewer trades, better ones
+const SINGLE_TRADE_MIN = 78; // when only one analysis answered, a trade needs this much evidence on its own
 const MIN_RR_TP1 = 1.5; // small loss, bigger win: TP1 must pay at least 1.5 times the risk
 const MIN_RR_TP2 = 2.5;
 const MAX_SCORE = 90; // the highest score any setup can show
@@ -235,6 +236,10 @@ function buildReport(raw, hints = {}) {
     const ev = raw.evidence || {};
     if (!ev.structure_supports) downgrades.push('Market structure does not support the direction.');
     if (!ev.at_key_level && !ev.confirmation_candle) downgrades.push('There is no key-level reaction or confirming candle yet.');
+    // 1- and 5-minute charts are noisy: there a trade needs BOTH a key level and a confirming candle.
+    if (/^M[15]$/.test(String(timeframe || '')) && (ev.at_key_level ? 1 : 0) + (ev.confirmation_candle ? 1 : 0) === 1) {
+      downgrades.push(`On a ${timeframe} chart TEMPOFX needs both a key level and a confirming candle before a trade. Wait for the candle to confirm at the level.`);
+    }
     if (downgrades.length) decision = 'WAIT';
   }
 
@@ -452,6 +457,12 @@ function combineReports(results, hints = {}) {
     }
   }
 
+  // One analysis alone must be very strong; otherwise TEMPOFX waits for proof rather than risk the member's money.
+  if (decision !== 'WAIT' && n === 1 && confidence < SINGLE_TRADE_MIN) {
+    reasons.push(`Only one analysis could check this chart, and its evidence (${confidence}) is below the ${SINGLE_TRADE_MIN} needed for a trade on a single check.`);
+    decision = 'WAIT';
+  }
+
   const report = { ...chosen.report };
   if (decision !== chosen.decision) {
     report.downgradedToWait = true;
@@ -480,4 +491,4 @@ function engineSummary(o) {
   return { name: o.engine, model: o.model, decision: o.decision || null, confidence: Number.isInteger(o.confidence) ? o.confidence : null, ms: o.ms, status: o.status };
 }
 
-module.exports = { buildReport, combineReports, normalizeInstrument, normalizeTimeframe, scoreEvidence, TRADE_THRESHOLD, MIN_RR_TP1, MIN_RR_TP2 };
+module.exports = { buildReport, combineReports, normalizeInstrument, normalizeTimeframe, scoreEvidence, TRADE_THRESHOLD, SINGLE_TRADE_MIN, MIN_RR_TP1, MIN_RR_TP2 };
