@@ -161,3 +161,67 @@ test('Telegram bot: replies stay clean plain text without invite links or AI ven
   assert.doesNotMatch(out, /\*\*|ChatGPT|Gemini|t\.me\/\+|^#/m);
   assert.match(out, /• Join/);
 });
+
+test('Telegram bot in the VIP group: founder link, only the founder can add it, answers member questions', async () => {
+  resetDatabase();
+  const tg = await fakeTelegram();
+  const app = await startServer({ TELEGRAM_BOT_TOKEN: BOT_TOKEN, TELEGRAM_TEST_BASE_URL: tg.url });
+  const secret = crypto.createHmac('sha256', BOT_TOKEN).update('tempofx-telegram-webhook').digest('hex');
+  const founderKey = `f${crypto.createHmac('sha256', BOT_TOKEN).update('tempofx-founder-link').digest('hex').slice(0, 24)}`;
+  let id = 1000;
+  const post = (update) => fetch(`${app.base}/api/telegram/bot`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': secret },
+    body: JSON.stringify({ update_id: id++, ...update }),
+  });
+  const sent = () => tg.calls.filter((c) => c.method === 'sendMessage');
+  const FOUNDER = { id: 500, first_name: 'Adonle' };
+  const VIP = { id: -1001, type: 'supergroup', title: 'TEMPOFX VIP' };
+  try {
+    await until(() => tg.calls.find((c) => c.method === 'getMe'));
+
+    // A wrong founder key is just a normal /start.
+    await post({ message: { message_id: 1, chat: { id: 500, type: 'private' }, from: FOUNDER, text: '/start fwrongwrongwrongwrongwrong' } });
+    await until(() => sent()[0]);
+    assert.match(sent()[0].payload.text, /welcome to TEMPOFX/);
+
+    // A stranger adds the bot to their group before... the founder is linked: the bot does nothing there.
+    await post({ message: { message_id: 2, chat: { id: 500, type: 'private' }, from: FOUNDER, text: `/start ${founderKey}` } });
+    await until(() => sent()[1]);
+    assert.match(sent()[1].payload.text, /connected as the TEMPOFX founder/);
+
+    // Someone else adds the bot to their group: it leaves.
+    await post({ my_chat_member: { chat: { id: -2002, type: 'group' }, from: { id: 77, first_name: 'Stranger' }, new_chat_member: { status: 'member', user: { id: 1 } } } });
+    assert.ok(await until(() => tg.calls.find((c) => c.method === 'leaveChat' && c.payload.chat_id === -2002)));
+
+    // The founder adds it to the VIP group: it says hello.
+    await post({ my_chat_member: { chat: VIP, from: FOUNDER, new_chat_member: { status: 'administrator', user: { id: 1 } } } });
+    await until(() => sent()[2]);
+    assert.match(sent()[2].payload.text, /Hello TEMPOFX VIP/);
+
+    // The founder's own signal post is left alone; small talk is ignored.
+    await post({ message: { message_id: 10, chat: VIP, from: FOUNDER, text: 'XAUUSD BUY 2650, SL 2640, TP 2670' } });
+    await post({ message: { message_id: 11, chat: VIP, from: { id: 9, first_name: 'Esi' }, text: 'Good morning all' } });
+    await wait(400);
+    assert.equal(sent().length, 3);
+
+    // A member's question is answered as a reply to their message.
+    await post({ message: { message_id: 12, chat: VIP, from: { id: 9, first_name: 'Esi' }, text: 'Should I move my stop loss to entry now?' } });
+    const ans = await until(() => sent()[3]);
+    assert.equal(ans.payload.text, 'Test reply to: Should I move my stop loss to entry now?');
+    assert.equal(ans.payload.reply_parameters.message_id, 12);
+
+    // New members are welcomed.
+    await post({ message: { message_id: 13, chat: VIP, from: { id: 20, first_name: 'Yaw' }, new_chat_members: [{ id: 20, first_name: 'Yaw' }] } });
+    const hi = await until(() => sent()[4]);
+    assert.match(hi.payload.text, /Welcome to TEMPOFX VIP, Yaw/);
+
+    // In a group it was never activated in, nothing is answered.
+    await post({ message: { message_id: 1, chat: { id: -3003, type: 'supergroup' }, from: { id: 9, first_name: 'Esi' }, text: 'How do I trade?' } });
+    await wait(400);
+    assert.equal(sent().length, 5);
+  } finally {
+    await app.stop();
+    tg.server.close();
+  }
+});
