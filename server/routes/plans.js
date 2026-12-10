@@ -57,7 +57,7 @@ async function settle(reference, tx) {
     const p = out.payment;
     const name = p.plan === 'promax' ? 'Pro Max' : p.plan === 'pro' ? 'Pro' : null;
     push.notify(p.user_id, name
-      ? { title: `Payment received: ${name} is active`, body: `Thank you. ${name} is on until ${new Date(p.plan_until).toDateString().slice(4)}. Your daily signals are ready.`, url: '/plans', tag: 'payment', urgent: true }
+      ? { title: `Payment received: ${name} is active`, body: `Thank you. ${name} is on until ${new Date(p.plan_until).toDateString().slice(4)}. Your daily signals are ready, and your TEMPOFX VIP invite is on the Plans page.`, url: '/plans', tag: 'payment', urgent: true }
       : { title: 'Payment received: blue check is on', body: 'Your profile now shows the verified blue check.', url: '/account', tag: 'payment', urgent: true });
     if (reward && reward.inviterId) {
       push.notify(reward.inviterId, { title: `You earned ${reward.days} free Pro days`, body: 'A friend you invited just upgraded. Thank you for sharing TEMPOFX.', url: '/invite', tag: 'referral' });

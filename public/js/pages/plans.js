@@ -1,3 +1,4 @@
+import { telegramCard } from '../telegram.js';
 import { api } from '../api.js';
 import { h, clear, icon, verifiedBadge, toast, loading, errorBlock } from '../ui.js';
 
@@ -48,7 +49,8 @@ async function confirmPayment(root, ctx, reference, back) {
           : `Payment received. ${name} is active until ${longDate(p.planUntil)}.`),
         h('div', { class: 'form-actions' },
           h('a', { class: 'btn btn-primary', href: '/analyse', 'data-link': true }, isVerify ? 'Back to TEMPOFX' : 'Analyse a chart'),
-          isVerify ? null : h('a', { class: 'btn btn-ghost', href: '/plans', 'data-link': true }, 'See my plan'))));
+          isVerify ? null : h('a', { class: 'btn btn-ghost', href: '/plans', 'data-link': true }, 'See my plan')),
+        isVerify ? null : telegramCard({ vipFirst: true })));
       return;
     }
     if (p.status === 'failed' || p.status === 'abandoned') {
@@ -163,6 +165,7 @@ export async function render(root, ctx) {
       h('h1', null, 'Plans'),
       h('p', { class: 'lede' }, 'Pay with mobile money or any card. Your plan switches on the moment the payment goes through.'))),
     status,
+    data.current.plan !== 'free' || data.current.unlimited ? telegramCard({ vipFirst: true }) : null,
     h('div', { class: 'plans-bar' }, toggle, payMethods()),
     grid,
     h('section', { class: 'plan-facts panel panel-pad' },

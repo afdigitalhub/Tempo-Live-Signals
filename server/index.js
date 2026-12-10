@@ -29,6 +29,7 @@ require('./routes/community').register(router);
 require('./routes/invite').register(router);
 require('./routes/push').register(router);
 require('./routes/news').register(router);
+require('./routes/telegram').register(router);
 require('./routes/admin').register(router);
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');

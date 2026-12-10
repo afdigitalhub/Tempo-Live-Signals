@@ -1540,3 +1540,6 @@ body.tm-locked .bottomnav, body.tm-locked .ast-root { display: none !important; 
 .tg-row p { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
 .tg-logo { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none; background: linear-gradient(135deg, #2aa3e0, #1c7fc0); color: #fff; }
 .tg-logo svg { width: 22px; height: 22px; }
+.tg-card { display: grid; gap: 14px; }
+.tg-logo.vip { background: linear-gradient(135deg, #f6d68a, #b8862a); color: #1b1203; }
+.tg-vip-row[hidden] { display: none; }
