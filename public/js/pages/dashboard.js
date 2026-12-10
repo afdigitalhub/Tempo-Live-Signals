@@ -1,4 +1,5 @@
 import { newsShield } from '../news.js';
+import { telegramCard } from '../telegram.js';
 import { api } from '../api.js';
 import { mountAccount } from './account-panel.js';
 import { founderLine } from '../assistant.js';
@@ -157,6 +158,7 @@ export async function render(root, ctx) {
     d.announcement ? h('div', { class: 'announcement' }, icon('info'), h('span', null, d.announcement)) : null,
     newsShield(),
     planReminder(u),
+    telegramCard(),
     u.avatarUrl ? null : photoPrompt(ctx),
     u.isFounder ? null : founderSlot(),
     h('div', { class: 'dash' }, brokerSlot, mainSlot));

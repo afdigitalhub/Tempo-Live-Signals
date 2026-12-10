@@ -26,7 +26,8 @@ export function footer() {
       h('a', { href: '/terms', 'data-link': true }, 'Terms'),
       h('a', { href: '/privacy', 'data-link': true }, 'Privacy'),
       h('a', { href: '/refunds', 'data-link': true }, 'Refunds'),
-      h('a', { href: '/about', 'data-link': true }, 'About')),
+      h('a', { href: '/about', 'data-link': true }, 'About'),
+      h('a', { href: 'https://t.me/tempofxsignals', target: '_blank', rel: 'noopener' }, 'Telegram')),
     h('p', null, `TEMPOFX SIGNALS, ${CONTACT.place}. Email ${CONTACT.email}, phone and WhatsApp ${CONTACT.phone}.`),
     h('p', null, 'Trading forex, gold, indices and crypto carries a high risk of loss. TEMPOFX provides chart analysis and education, not financial advice.'));
 }

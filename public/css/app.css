@@ -1533,3 +1533,10 @@ body.tm-locked .bottomnav, body.tm-locked .ast-root { display: none !important; 
 .legal-foot { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--line); }
 .legal-foot nav, .legal-links { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
 .legal-foot p { font-size: 13px; color: var(--faint); text-align: center; margin: 10px auto 0; }
+.tg-card { margin-bottom: 18px; }
+.tg-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.tg-row .grow { flex: 1 1 200px; min-width: 0; }
+.tg-row b { display: block; font-size: 15.5px; }
+.tg-row p { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
+.tg-logo { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none; background: linear-gradient(135deg, #2aa3e0, #1c7fc0); color: #fff; }
+.tg-logo svg { width: 22px; height: 22px; }

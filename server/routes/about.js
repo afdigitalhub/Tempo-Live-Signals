@@ -21,7 +21,7 @@ const DEFAULT_ABOUT = {
   ].join('\n\n'),
   mission: 'To give every trader, in Ghana and around the world, professional chart analysis, honest risk management and a real trading education at a price anyone can afford.',
   whatsapp: '233597652414',
-  telegram: '',
+  telegram: 'https://t.me/tempofxsignals',
   instagram: '',
   tiktok: '',
 };
