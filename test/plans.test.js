@@ -95,10 +95,10 @@ test('new members start on Free and see all three plans with prices', async () =
   assert.equal(r.data.current.plan, 'free');
 });
 
-test('Free gives 3 analyses in total; the 4th asks to upgrade', async () => {
+test('Free gives 5 analyses in total; the 6th asks to upgrade', async () => {
   const q = (await ama.get('/api/analyses/quota')).data;
-  assert.deepEqual([q.limit, q.remaining, q.per], [3, 3, 'total']);
-  for (let i = 0; i < 3; i++) {
+  assert.deepEqual([q.limit, q.remaining, q.per], [5, 5, 'total']);
+  for (let i = 0; i < 5; i++) {
     await db.query("INSERT INTO analyses (user_id, status, created_at) VALUES ($1, 'completed', now() - interval '3 days')", [amaId]);
   }
   await db.query("INSERT INTO analyses (user_id, status) VALUES ($1, 'failed')", [amaId]);
@@ -272,7 +272,7 @@ test('referrals: invited friends get 2 extra free analyses; the inviter gets 7 f
   const friend = client(srv.base);
   const reg = await friend.post('/api/auth/register', { displayName: 'Yaw Friend', email: 'yaw@test.dev', password: PW, ref: inv.code.toLowerCase() });
   assert.equal(reg.status, 201);
-  assert.equal((await friend.get('/api/analyses/quota')).data.limit, 5, '3 free + 2 bonus');
+  assert.equal((await friend.get('/api/analyses/quota')).data.limit, 7, '5 free + 2 bonus');
   assert.equal((await ama.get('/api/invite')).data.stats.joined, 1);
 
   const before = await me(ama);

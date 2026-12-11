@@ -505,7 +505,7 @@ async function settings(el, me) {
         h('label', { class: 'switch' }, open, h('span', null, h('b', null, 'Allow new registrations'), h('br'), h('small', { class: 'muted' }, 'When off, only existing members can sign in.'))),
         h('h3', { class: 'cc-set-title' }, 'Plan prices (GH₵)'),
         priceGrid,
-        h('small', { class: 'muted' }, 'Free: 3 trial analyses. Pro: 15 a day. Pro Max: 40 a day. You and your admins are unlimited. New prices show on the Plans page at once.'),
+        h('small', { class: 'muted' }, 'Free: 5 trial analyses. Pro: 15 a day. Pro Max: 40 a day. You and your admins are unlimited. New prices show on the Plans page at once.'),
         h('label', { class: 'field' }, h('span', null, 'Announcement'), ann),
         h('h3', { class: 'cc-set-title' }, 'Verification'),
         h('label', { class: 'field' }, h('span', null, 'Mobile money number for manual verification'), payNum, h('small', null, 'Only used while Paystack is not connected. With Paystack, members pay the price below online and are verified automatically.')),

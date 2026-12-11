@@ -54,7 +54,7 @@ export async function render(root, ctx) {
     h('section', { class: 'ab-cta panel' },
       h('div', null,
         h('h2', null, isPublic ? 'Try TEMPOFX free' : 'Put TEMPOFX to work'),
-        h('p', { class: 'muted' }, isPublic ? 'Create your account and get 3 chart analyses free. No card needed.' : 'Upload a chart screenshot and get your trading plan in seconds.')),
+        h('p', { class: 'muted' }, isPublic ? 'Create your account and get 5 chart analyses free. No card needed.' : 'Upload a chart screenshot and get your trading plan in seconds.')),
       h('a', { class: 'btn btn-primary', href: isPublic ? '/register' : '/analyse', 'data-link': true }, isPublic ? 'Create free account' : 'Analyse a chart')),
     h('p', { class: 'ab-foot faint' }, 'TEMPOFX gives chart analysis and education. It is not financial advice, and trading forex, gold, indices and crypto carries risk. Only trade money you can afford to lose.'));
 

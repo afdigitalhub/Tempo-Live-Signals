@@ -154,7 +154,7 @@ async function fixedReply(kind, name) {
       : 'Pay inside the app with Mobile Money (MTN, Telecel Cash or AirtelTigo Money): open Plans, choose your plan, send the amount to the number shown and enter the Transaction ID. Your plan switches on as soon as the payment is confirmed. Nothing renews unless you pay again.';
     return {
       text: '💎 TEMPOFX plans\n\n'
-        + 'Free\n3 chart analyses to try TEMPOFX, live charts, journal and Academy Module 1.\n\n'
+        + 'Free\n5 chart analyses to try TEMPOFX, live charts, journal and Academy Module 1.\n\n'
         + `Pro\n${cedis(p.pro.week)} a week, ${cedis(p.pro.month)} a month, ${cedis(p.pro.quarter)} for 3 months.\n15 analyses every day, full Academy, signal performance report, MT5 dashboard and the VIP group.\n\n`
         + `Pro Max\n${cedis(p.promax.week)} a week, ${cedis(p.promax.month)} a month, ${cedis(p.promax.quarter)} for 3 months.\n40 analyses a day, priority analysis, shareable signal cards, the blue check and the VIP group.\n\n`
         + pay,
@@ -204,7 +204,7 @@ async function fixedReply(kind, name) {
     };
   }
   if (kind === 'app') {
-    return { text: `📈 Open TEMPOFX here: ${appUrl()}\n\nSign-up is free and gives you 3 chart analyses to try.`, keyboard: back() };
+    return { text: `📈 Open TEMPOFX here: ${appUrl()}\n\nSign-up is free and gives you 5 chart analyses to try.`, keyboard: back() };
   }
   return null;
 }

@@ -340,13 +340,13 @@ test('engine failures are reported honestly and do not use up the daily limit', 
   assert.equal((await c.get('/api/analyses/quota')).data.used, before);
 });
 
-test('the Free trial of 3 analyses is enforced, and the founder is unlimited', async () => {
+test('the Free trial of 5 analyses is enforced, and the founder is unlimited', async () => {
   srv.setFixture(sellReading());
   const { c } = await newUser('Busy Trader');
-  for (let i = 0; i < 3; i++) await waitForAnalysis(c, (await c.upload('/api/analyses', fakePng())).data.analysis.id);
-  const fourth = await c.upload('/api/analyses', fakePng());
-  assert.equal(fourth.status, 402);
-  assert.equal(fourth.data.error.code, 'plan_limit');
+  for (let i = 0; i < 5; i++) await waitForAnalysis(c, (await c.upload('/api/analyses', fakePng())).data.analysis.id);
+  const sixth = await c.upload('/api/analyses', fakePng());
+  assert.equal(sixth.status, 402);
+  assert.equal(sixth.data.error.code, 'plan_limit');
   const fq = (await founder.get('/api/analyses/quota')).data;
   assert.equal(fq.limit, null);
 });

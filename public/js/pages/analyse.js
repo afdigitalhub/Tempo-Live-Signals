@@ -374,7 +374,7 @@ async function showUpload(root, ctx) {
   const showUpsell = (q) => {
     upsell.hidden = false;
     if (q.per === 'total') {
-      clear(upsell, upgradeCard('Your 3 free analyses are used', 'Pro gives you 15 analyses every day, with entry, stop loss and two targets on every signal.', 'Upgrade to Pro'));
+      clear(upsell, upgradeCard('Your 5 free analyses are used', 'Pro gives you 15 analyses every day, with entry, stop loss and two targets on every signal.', 'Upgrade to Pro'));
     } else if (q.plan === 'pro') {
       clear(upsell, upgradeCard('Today\'s 15 analyses are used', 'Your limit refreshes over the next day. Pro Max gives you 40 analyses a day.', 'See Pro Max'));
     } else {

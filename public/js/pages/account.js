@@ -189,7 +189,7 @@ export async function render(root, ctx) {
       h('span', { class: 'plan-now-label' }, 'Your plan'),
       h('h2', null, user.unlimited ? (user.isFounder ? 'Founder: every feature, no limits' : 'Admin: every feature, no limits') : planName),
       h('p', { class: 'muted' }, user.unlimited ? 'Members see Free, Pro and Pro Max on the Plans page.'
-        : user.plan === 'free' ? '3 trial analyses, Academy Module 1 and the Assistant. Upgrade for daily signals and the full Academy.'
+        : user.plan === 'free' ? '5 trial analyses, Academy Module 1 and the Assistant. Upgrade for daily signals and the full Academy.'
           : `Active until ${longDate(user.planUntil)}. Renewing adds time on top.`)),
     h('a', { class: `btn ${user.plan === 'free' && !user.unlimited ? 'btn-gold' : 'btn-ghost'} btn-sm`, href: '/plans', 'data-link': true },
       user.unlimited ? 'View plans' : user.plan === 'free' ? 'Upgrade' : 'Manage plan'));
