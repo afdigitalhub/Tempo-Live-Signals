@@ -2,7 +2,7 @@
 import { api } from '../api.js';
 import { h, clear, icon, loading } from '../ui.js';
 
-const CONTACT = { email: 'hizroyalliltempo@gmail.com', phone: '+233 59 765 2414', whatsapp: '233597652414', place: 'Elubo, Western Region, Ghana' };
+const CONTACT = { email: 'hizroyalliltempo@gmail.com', phone: '+233 59 765 2414', whatsapp: '233597652414', place: 'Ghana' };
 const UPDATED = '9 December 2026';
 
 function shell(title, lede, ...body) {
