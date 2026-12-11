@@ -27,6 +27,8 @@ const ROUTES = [
   { re: /^\/invite$/, page: 'invite', nav: 'invite', title: 'Invite friends' },
   { re: /^\/community$/, page: 'community', nav: 'community', title: 'Community' },
   { re: /^\/community\/([0-9a-f-]{36})$/, page: 'community', nav: 'community', title: 'Community', params: ['id'] },
+  { re: /^\/messages$/, page: 'messages', nav: 'messages', title: 'Messages' },
+  { re: /^\/messages\/([0-9a-f-]{36})$/, page: 'messages', nav: 'messages', title: 'Messages', params: ['id'] },
   { re: /^\/admin$/, page: 'admin', nav: 'admin', title: 'Command centre', admin: true },
 ];
 const PUBLIC = {
@@ -108,6 +110,7 @@ async function loadPage(name) {
     about: () => import('./pages/about.js'),
     invite: () => import('./pages/invite.js'),
     community: () => import('./pages/community.js'),
+    messages: () => import('./pages/messages.js'),
     admin: () => import('./pages/admin.js'),
   };
   return mods[name]();
@@ -122,6 +125,7 @@ function sidebar(active) {
     h('nav', { class: 'nav-group', 'aria-label': 'Main' },
       NAV.map((n) => h('a', { class: `nav-link ${active === n.key ? 'active' : ''}`, href: n.path, 'data-link': true, 'aria-current': active === n.key ? 'page' : null }, icon(n.icon), n.label)),
       h('a', { class: `nav-link nav-plans ${active === 'plans' ? 'active' : ''}`, href: '/plans', 'data-link': true }, icon('crown'), u.unlimited || u.plan !== 'free' ? 'My plan' : 'Upgrade'),
+      h('a', { class: `nav-link ${active === 'messages' ? 'active' : ''}`, href: '/messages', 'data-link': true }, icon('chat'), 'Messages', h('span', { class: 'nav-count', 'data-unread': true, hidden: true })),
       h('a', { class: `nav-link ${active === 'invite' ? 'active' : ''}`, href: '/invite', 'data-link': true }, icon('heart'), 'Invite friends'),
       h('a', { class: 'nav-link nav-mentor', href: '/mentorship', 'data-link': true }, icon('academy'), 'Private mentorship'),
       h('a', { class: `nav-link ${active === 'about' ? 'active' : ''}`, href: '/about', 'data-link': true }, icon('info'), 'About TEMPOFX')),
@@ -260,12 +264,14 @@ async function render() {
           ? h('a', { class: 'top-upgrade', href: '/plans', 'data-link': true }, icon('crown'), 'Upgrade')
           : planBadge(state.user) ? h('a', { class: 'top-plan', href: '/plans', 'data-link': true }, planBadge(state.user))
             : state.user.unlimited && route.nav !== 'plans' ? h('a', { class: 'top-upgrade', href: '/plans', 'data-link': true }, icon('crown'), 'Plans') : null,
+        h('a', { class: `top-msg ${route.nav === 'messages' ? 'active' : ''}`, href: '/messages', 'data-link': true, 'aria-label': 'Messages' }, icon('chat'), h('span', { class: 'top-count', 'data-unread': true, hidden: true })),
         themeButton(),
         state.user.isAdmin ? h('a', { class: `top-cc ${route.nav === 'admin' ? 'active' : ''}`, href: '/admin', 'data-link': true, 'aria-label': 'Command centre' }, icon('shield')) : null,
         h('a', { class: `top-me ${route.nav === 'account' ? 'active' : ''}`, href: '/account', 'data-link': true, 'aria-label': 'Your account' }, avatar(state.user, 'sm'))),
       h('main', { id: 'main' }, content)),
     bottomNav(route.nav));
   clear(root, shell);
+  refreshUnread();
   document.title = `${route.title} | TEMPOFX LIVE SIGNALS`;
   window.scrollTo(0, 0);
 
@@ -306,3 +312,18 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => {
   if (state.user && document.visibilityState === 'visible') api.get('/api/presence').catch(() => {});
 });
+
+// Unread messages: a small red count on the chat icon and the Messages link.
+let unreadTimer = null;
+async function refreshUnread() {
+  if (!state.user) return;
+  try {
+    const r = await api.get('/api/messages/unread');
+    document.querySelectorAll('[data-unread]').forEach((el) => {
+      el.textContent = r.unread > 9 ? '9+' : String(r.unread);
+      el.hidden = !r.unread;
+    });
+  } catch { /* offline: try again later */ }
+  if (!unreadTimer) unreadTimer = setInterval(() => { if (!document.hidden && state.user) refreshUnread(); }, 60000);
+}
+window.addEventListener('tfx:unread', () => refreshUnread());

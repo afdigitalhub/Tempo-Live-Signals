@@ -26,6 +26,7 @@ require('./routes/plans').register(router);
 require('./routes/markets').register(router);
 require('./routes/about').register(router);
 require('./routes/community').register(router);
+require('./routes/messages').register(router);
 require('./routes/invite').register(router);
 require('./routes/push').register(router);
 require('./routes/news').register(router);
@@ -220,6 +221,7 @@ function start() {
   setInterval(() => {
     require('./lib/push').remindEndingPlans().catch((err) => console.error(JSON.stringify({ level: 'error', msg: 'plan reminders failed', error: err.message })));
   }, 30 * 60 * 1000).unref();
+  require('./routes/messages').welcomeRecent().catch((err) => console.error(JSON.stringify({ level: 'error', msg: 'welcomeRecent failed', error: err.message })));
   require('./routes/analyses').recoverStale().catch((err) => console.error(JSON.stringify({ level: 'error', msg: 'recoverStale failed', error: err.message })));
   return new Promise((resolve) => {
     server.listen(config.port, () => {

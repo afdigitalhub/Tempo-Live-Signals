@@ -75,6 +75,7 @@ function register(router) {
     ctx.headers['Set-Cookie'] = await sessions.createSession(user.id, ctx.req, ctx.ip);
     await audit(ctx, isFounderEmail ? 'auth.founder_registered' : 'auth.registered', { actorId: user.id, targetType: 'user', targetId: user.id, details: inviter ? { invitedBy: inviter.id } : {} });
     if (!isFounderEmail) {
+      require('./messages').welcome(user).catch((err) => console.error('welcome message failed:', err.message));
       db.one('SELECT count(*)::int AS n FROM users').then((r) => bot.notifyFounder(
         `🎉 New TEMPOFX member\n\nName: ${user.display_name}\nEmail: ${user.email}${inviter ? '\nInvited by a member' : ''}\n\nTotal accounts: ${r ? r.n : '?'}`
       )).catch(() => {});
