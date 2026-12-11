@@ -232,11 +232,11 @@ export function render(root, ctx) {
   const body = h('div', { class: 'markets-body' });
   const tabs = h('nav', { class: 'mk-tabs', 'aria-label': 'Markets tools' },
     TABS.map((t) => h('a', { class: `mk-tab ${t.key === tab ? 'active' : ''}`, href: t.key === 'chart' ? '/markets' : `/markets/${t.key}`, 'data-link': true }, icon(t.icon), t.label)));
-  clear(root,
+  clear(root, h('div', { class: `markets ${tab === 'chart' ? 'mk-chart' : ''}` },
     h('div', { class: 'page-head chart-head' },
-      h('div', null, h('h1', null, 'Markets'), h('p', { class: 'lede' }, 'Live prices, the news calendar, trading calculators and market hours. Everything you need before you trade.')),
+      h('div', null, h('h1', null, 'Markets'), tab === 'chart' ? null : h('p', { class: 'lede' }, 'Live prices, the news calendar, trading calculators and market hours. Everything you need before you trade.')),
       h('a', { class: 'btn btn-primary btn-sm', href: '/analyse', 'data-link': true }, icon('analyse'), 'Analyse a screenshot')),
-    tape.el, tabs, body);
+    tape.el, tabs, body));
   let remount = null;
   let stop = null;
   if (tab === 'chart') { const t = chartTerminal(body, ctx); remount = t.remount; stop = t.stop; }
@@ -244,5 +244,7 @@ export function render(root, ctx) {
   else if (tab === 'calculator') calculatorTab(body);
   else stop = sessionsTab(body);
   const off = onThemeChange(() => { tape.mount(); if (remount) remount(); });
-  return () => { off(); if (stop) stop(); };
+  // The Assistant button would cover the chart's price scale, so it steps aside on the chart.
+  document.body.classList.toggle('mk-chart-open', tab === 'chart');
+  return () => { off(); if (stop) stop(); document.body.classList.remove('mk-chart-open'); };
 }

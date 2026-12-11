@@ -227,7 +227,7 @@ async function render() {
 
   // New visitors from a shared link land on sign-up; other private pages ask returning members to sign in.
   if (!state.user) return navigate(path === '/' ? '/register' : '/login', { replace: true });
-  if (path === '/') return navigate('/analyse', { replace: true });
+  if (path === '/') return navigate('/markets', { replace: true });
   mountAssistant(state.user);
 
   let route = null;

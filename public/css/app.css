@@ -1631,3 +1631,17 @@ body.dm-open .ast-root { display: none; }
 .dm-input { height: 44px; }
 @media (max-width: 440px) { .topbar .brand .brand-name { display: none; } }
 .dm-compose .dm-input { height: 46px; min-height: 46px; padding-top: 11px; padding-bottom: 11px; }
+
+/* Markets: a big chart, TradingView style */
+.tm-stage { height: max(540px, calc(100dvh - 150px)); }
+@media (max-width: 760px) { .tm-stage { height: max(520px, calc(100dvh - 120px)); border-radius: 14px; } }
+
+/* Markets on a phone: the chart comes first. Page title and ticker step aside; the tabs become one slim row. */
+@media (max-width: 760px) {
+  .mk-chart .chart-head, .mk-chart .ticker-holder { display: none; }
+  .mk-chart .mk-tabs { padding: 4px; margin-bottom: 8px; }
+  .mk-chart .mk-tab { flex-direction: row; gap: 6px; padding: 8px 6px; font-size: 13px; min-height: 40px; }
+  .mk-chart .mk-tab svg { display: none; }
+  .mk-chart .tm { gap: 8px; }
+}
+body.mk-chart-open .ast-root { display: none; }

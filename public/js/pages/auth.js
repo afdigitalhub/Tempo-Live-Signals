@@ -68,7 +68,7 @@ function login(root, { navigate, setUser }) {
       try {
         const r = await api.post('/api/auth/login', { email: email.value, password: password.value });
         setUser(r.user);
-        navigate('/analyse', { replace: true });
+        navigate('/markets', { replace: true });
       } catch (err) {
         alert.textContent = err.message;
         alert.hidden = false;
@@ -131,7 +131,7 @@ function register(root, { navigate, setUser }) {
         const r = await api.post('/api/auth/register', body);
         markNewMember();
         setUser(r.user);
-        navigate('/analyse', { replace: true });
+        navigate('/markets', { replace: true });
       } catch (err) {
         showFieldErrors(fields, err);
         alert.textContent = err.message;

@@ -25,7 +25,7 @@ const STUDIES = [
 const DEFAULTS = {
   favorites: ['OANDA:XAUUSD', 'OANDA:EURUSD', 'OANDA:GBPUSD', 'OANDA:USDJPY', 'BITSTAMP:BTCUSD', 'OANDA:US30USD', 'OANDA:NAS100USD'],
   symbol: 'OANDA:XAUUSD', interval: '15', style: '1',
-  studies: ['MAExp@tv-basicstudies', 'RSI@tv-basicstudies'], drawings: true,
+  studies: [], drawings: true,
   layout: 1, panes: ['240', '60', '15', '5'],
 };
 

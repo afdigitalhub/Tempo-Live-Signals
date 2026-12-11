@@ -1,6 +1,6 @@
-// The TEMPOFX chart terminal: TradingView's live chart with a price header, technical rating and fullscreen
-// for everyone. Pro customises it (pairs, chart type, indicators, drawing tools, watchlist) and it is saved to
-// the account; Pro Max adds multi-chart layouts (2 or 4 timeframes of one pair side by side).
+// The TEMPOFX chart terminal: a big, clean TradingView chart for everyone, with drawing tools, symbol search,
+// TradingView's own indicators and chart types, a price header, technical rating and fullscreen.
+// Pro saves the setup to the account (pairs, chart type, indicators, watchlist); Pro Max adds multi-chart layouts.
 import { api } from '../api.js';
 import { h, clear, icon, toast, upgradeCard } from '../ui.js';
 import { getTheme } from '../theme.js';
@@ -51,7 +51,7 @@ const STUDIES = [
   ['WilliamsFractal@tv-basicstudies', 'Williams Fractals'],
   ['Volume@tv-basicstudies', 'Volume'],
 ];
-const FREE = { favorites: ['OANDA:XAUUSD', 'OANDA:EURUSD', 'OANDA:GBPUSD', 'OANDA:USDJPY', 'BITSTAMP:BTCUSD', 'OANDA:US30USD', 'OANDA:NAS100USD'], style: '1', studies: ['MAExp@tv-basicstudies', 'RSI@tv-basicstudies'], drawings: false, layout: 1, panes: ['240', '60', '15', '5'] };
+const FREE = { favorites: ['OANDA:XAUUSD', 'OANDA:EURUSD', 'OANDA:GBPUSD', 'OANDA:USDJPY', 'BITSTAMP:BTCUSD', 'OANDA:US30USD', 'OANDA:NAS100USD'], style: '1', studies: [], drawings: true, layout: 1, panes: ['240', '60', '15', '5'] };
 
 const userTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Etc/UTC';
 const wide = () => window.matchMedia('(min-width: 1180px)').matches;
@@ -106,8 +106,8 @@ export function chartTerminal(el, ctx) {
   const savedNote = h('span', { class: 'tm-saved' });
   const upsell = h('div', { class: 'tm-upsell' });
   const root = h('section', { class: 'tm' }, h('div', { class: 'tm-top' }, header, toolbar), favBar, stage, h('div', { class: 'tm-foot' }, savedNote, h('span', { class: 'faint' }, 'Live prices from TradingView. Forex and gold use the OANDA feed; your broker\'s prices can differ slightly.')), upsell, tech);
-  const drawUpsell = () => clear(upsell, caps.customize ? null : upgradeCard('Make this chart yours with Pro',
-    'Drawing tools, 6 chart types, up to 4 indicators, your own pairs and a watchlist, saved to your account. Pro Max adds 2 and 4 chart layouts.', 'Unlock with Pro'));
+  const drawUpsell = () => clear(upsell, caps.customize ? null : upgradeCard('Save your chart setup with Pro',
+    'Your own pairs, chart type, indicators and a watchlist, saved to your account on every device. Pro Max adds 2 and 4 chart layouts.', 'Unlock with Pro'));
 
   const locked = (label, iconName, need = 'Pro') => h('a', { class: 'tm-btn locked', href: '/plans', 'data-link': true, title: `${label}: ${need}` }, icon(iconName), h('span', null, label), h('i', { class: 'tm-lock' }, icon('crown')));
   const btn = (label, iconName, onclick, extra = '') => h('button', { class: `tm-btn ${extra}`, type: 'button', onclick }, icon(iconName), h('span', null, label));
@@ -132,11 +132,11 @@ export function chartTerminal(el, ctx) {
     return {
       autosize: true, symbol, interval, timezone: userTz(), theme: getTheme(), style: caps.customize ? prefs.style : '1', locale: 'en',
       backgroundColor: dark ? '#0b1426' : '#ffffff', gridColor: dark ? 'rgba(34, 48, 74, 0.45)' : 'rgba(220, 226, 236, 0.7)',
-      allow_symbol_change: caps.customize && !compact, hide_side_toolbar: !(caps.customize && prefs.drawings) || compact,
-      hide_top_toolbar: compact, hide_legend: false, withdateranges: !compact, save_image: caps.customize, calendar: false,
+      allow_symbol_change: !compact, hide_side_toolbar: compact || (caps.customize && !prefs.drawings),
+      hide_top_toolbar: compact, hide_legend: false, withdateranges: !compact, save_image: !compact, calendar: false,
       details: caps.customize && !compact && wide(), hotlist: false,
       watchlist: caps.customize && !compact && wide() ? prefs.favorites : undefined,
-      studies: caps.customize ? prefs.studies : FREE.studies, support_host: 'https://www.tradingview.com',
+      studies: caps.customize ? prefs.studies : [], support_host: 'https://www.tradingview.com',
     };
   }
 
@@ -173,9 +173,9 @@ export function chartTerminal(el, ctx) {
     clear(toolbar,
       multi ? h('span', { class: 'tm-multi-note' }, `${prefs.layout} charts: set each timeframe on its chart`) : tf,
       h('span', { class: 'tm-spacer' }),
-      caps.customize ? btn(STYLES.find((s) => s[0] === prefs.style)[1], 'chart', openStyle) : locked('Chart type', 'chart'),
-      caps.customize ? btn(`Indicators${prefs.studies.length ? ` (${prefs.studies.length})` : ''}`, 'up', openStudies) : locked('Indicators', 'up'),
-      caps.customize ? btn(prefs.drawings ? 'Drawing on' : 'Drawing off', 'edit', () => { persist({ drawings: !prefs.drawings }); drawAll(); }, prefs.drawings ? 'on' : '') : locked('Drawing tools', 'edit'),
+      caps.customize ? btn(STYLES.find((s) => s[0] === prefs.style)[1], 'chart', openStyle) : null,
+      caps.customize ? btn(`Indicators${prefs.studies.length ? ` (${prefs.studies.length})` : ''}`, 'up', openStudies) : null,
+      caps.customize ? btn(prefs.drawings ? 'Drawing on' : 'Drawing off', 'edit', () => { persist({ drawings: !prefs.drawings }); drawAll(); }, prefs.drawings ? 'on' : '') : null,
       caps.multiChart ? btn(`Layout: ${prefs.layout}`, 'dashboard', openLayout) : locked('Multi-chart', 'dashboard', 'Pro Max'),
       btn('Fullscreen', 'analyse', toggleFull, 'tm-full-btn'));
   }
