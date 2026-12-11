@@ -486,6 +486,14 @@ async function settings(el, me) {
       h('span'), h('b', null, '1 week'), h('b', null, '1 month'), h('b', null, '3 months'),
       h('b', null, 'Pro'), priceInputs.slice(0, 3),
       h('b', null, 'Pro Max'), priceInputs.slice(3));
+    const pu = config.plan_prices_usd || { pro: { week: 5, month: 15, quarter: 40 }, promax: { week: 10, month: 30, quarter: 80 } };
+    const usdIn = (p, k) => h('input', { class: 'input', type: 'number', min: 1, max: 10000, inputmode: 'numeric', value: (pu[p] || {})[k] || '', disabled: !me.isFounder, dataset: { plan: p, period: k } });
+    const usdInputs = ['pro', 'promax'].flatMap((p) => ['week', 'month', 'quarter'].map((k) => usdIn(p, k)));
+    const usdGrid = h('div', { class: 'price-grid' },
+      h('span'), h('b', null, '1 week'), h('b', null, '1 month'), h('b', null, '3 months'),
+      h('b', null, 'Pro'), usdInputs.slice(0, 3),
+      h('b', null, 'Pro Max'), usdInputs.slice(3));
+    const rate = h('input', { class: 'input', type: 'number', min: 2, max: 99, step: '0.01', inputmode: 'decimal', value: config.usd_ghs_rate ?? 11.5, disabled: !me.isFounder, style: 'max-width:160px' });
     const ann = h('input', { class: 'input', maxlength: 240, value: config.announcement || '', placeholder: 'Shown on every member dashboard. Leave empty for none.', disabled: !me.isFounder });
     const payNum = h('input', { class: 'input', type: 'tel', inputmode: 'tel', value: config.verification_pay_number || '', placeholder: '024 123 4567', disabled: !me.isFounder, style: 'max-width:260px' });
     const payName = h('input', { class: 'input', maxlength: 60, value: config.verification_pay_name || '', placeholder: 'Name on the mobile money account', disabled: !me.isFounder, style: 'max-width:340px' });
@@ -496,7 +504,9 @@ async function settings(el, me) {
       try {
         const plan_prices = { pro: {}, promax: {} };
         priceInputs.forEach((i) => { plan_prices[i.dataset.plan][i.dataset.period] = Number(i.value); });
-        await api.put('/api/admin/config', { registrations_open: open.checked, plan_prices, announcement: ann.value, verification_pay_number: payNum.value, verification_pay_name: payName.value, verification_price: Number(vprice.value), verification_currency: vcur.value });
+        const plan_prices_usd = { pro: {}, promax: {} };
+        usdInputs.forEach((i) => { plan_prices_usd[i.dataset.plan][i.dataset.period] = Number(i.value); });
+        await api.put('/api/admin/config', { registrations_open: open.checked, plan_prices, plan_prices_usd, usd_ghs_rate: Number(rate.value), announcement: ann.value, verification_pay_number: payNum.value, verification_pay_name: payName.value, verification_price: Number(vprice.value), verification_currency: vcur.value });
         toast('Settings saved', 'ok');
       } catch (err) { toast(err.message, 'error'); }
     } }, 'Save settings');
@@ -506,6 +516,9 @@ async function settings(el, me) {
         h('h3', { class: 'cc-set-title' }, 'Plan prices (GH₵)'),
         priceGrid,
         h('small', { class: 'muted' }, 'Free: 5 trial analyses. Pro: 15 a day. Pro Max: 40 a day. You and your admins are unlimited. New prices show on the Plans page at once.'),
+        h('h3', { class: 'cc-set-title' }, 'Plan prices for members outside Ghana (US$)'),
+        usdGrid,
+        h('label', { class: 'field' }, h('span', null, 'Cedis for 1 US dollar'), rate, h('small', null, 'Card payments are charged in cedis: a $15 plan is charged as $15 × this rate. Update it when the dollar rate changes.')),
         h('label', { class: 'field' }, h('span', null, 'Announcement'), ann),
         h('h3', { class: 'cc-set-title' }, 'Verification'),
         h('label', { class: 'field' }, h('span', null, 'Mobile money number for manual verification'), payNum, h('small', null, 'Only used while Paystack is not connected. With Paystack, members pay the price below online and are verified automatically.')),

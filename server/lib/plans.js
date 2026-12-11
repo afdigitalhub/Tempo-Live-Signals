@@ -11,6 +11,11 @@ const PERIOD_LABELS = { week: '1 week', month: '1 month', quarter: '3 months' };
 const RANK = { free: 0, pro: 1, promax: 2 };
 
 const DEFAULT_PRICES = { pro: { week: 20, month: 70, quarter: 180 }, promax: { week: 40, month: 140, quarter: 360 } };
+// Members outside Ghana see US dollar prices.
+const DEFAULT_PRICES_USD = { pro: { week: 5, month: 15, quarter: 40 }, promax: { week: 10, month: 30, quarter: 80 } };
+const CURRENCIES = ['GHS', 'USD'];
+// Cedis per dollar used when a dollar price is charged in cedis (Paystack Ghana accounts charge in cedis).
+const DEFAULT_USD_RATE = 11.5;
 const CURRENCY = 'GHS';
 
 const PLANS = {
@@ -92,10 +97,12 @@ function atLeast(u, id) {
   return isStaff(u) || RANK[planOf(u).id] >= RANK[id];
 }
 
-async function prices() {
-  const row = await db.one("SELECT value FROM app_config WHERE key = 'plan_prices'");
+async function prices(currency = CURRENCY) {
+  const usd = currency === 'USD';
+  const row = await db.one('SELECT value FROM app_config WHERE key = $1', [usd ? 'plan_prices_usd' : 'plan_prices']);
   const stored = row ? row.value : null;
-  const out = { pro: { ...DEFAULT_PRICES.pro }, promax: { ...DEFAULT_PRICES.promax } };
+  const base = usd ? DEFAULT_PRICES_USD : DEFAULT_PRICES;
+  const out = { pro: { ...base.pro }, promax: { ...base.promax } };
   if (stored && typeof stored === 'object') {
     for (const p of ['pro', 'promax']) {
       for (const k of Object.keys(PERIODS)) {
@@ -107,6 +114,12 @@ async function prices() {
   return out;
 }
 
+async function usdRate() {
+  const row = await db.one("SELECT value FROM app_config WHERE key = 'usd_ghs_rate'");
+  const n = row ? Number(row.value) : NaN;
+  return Number.isFinite(n) && n > 1 && n < 100 ? n : DEFAULT_USD_RATE;
+}
+
 // The new end date when a plan is bought: time left on the same plan is kept, an upgrade starts today.
 function extendUntil(u, planId, period) {
   const current = planOf(u);
@@ -114,4 +127,4 @@ function extendUntil(u, planId, period) {
   return new Date(base + PERIODS[period] * 24 * 60 * 60 * 1000);
 }
 
-module.exports = { PLAN_IDS, PERIODS, PERIOD_LABELS, PLANS, RANK, CURRENCY, DEFAULT_PRICES, planOf, hasBlueCheck, atLeast, isStaff, prices, extendUntil };
+module.exports = { PLAN_IDS, PERIODS, PERIOD_LABELS, PLANS, RANK, CURRENCY, CURRENCIES, DEFAULT_PRICES, DEFAULT_PRICES_USD, usdRate, planOf, hasBlueCheck, atLeast, isStaff, prices, extendUntil };

@@ -67,8 +67,10 @@ async function settle(reference, tx) {
   return out;
 }
 
-async function catalogue() {
-  const prices = await plans.prices();
+const pickCurrency = (v) => (plans.CURRENCIES.includes(String(v || '').toUpperCase()) ? String(v).toUpperCase() : plans.CURRENCY);
+
+async function catalogue(currency = plans.CURRENCY) {
+  const prices = await plans.prices(currency);
   return plans.PLAN_IDS.map((id) => {
     const p = plans.PLANS[id];
     return {
@@ -96,20 +98,23 @@ async function momoInfo(userId) {
 
 function register(router) {
   // Public price list (website pricing page): no account needed.
-  router.get('/api/public/plans', async () => ({
-    plans: await catalogue(),
+  router.get('/api/public/plans', async (ctx) => ({
+    plans: await catalogue(pickCurrency(ctx.query.get('currency'))),
     periods: Object.keys(plans.PERIODS).map((id) => ({ id, label: plans.PERIOD_LABELS[id], days: plans.PERIODS[id] })),
-    currency: plans.CURRENCY,
+    currency: pickCurrency(ctx.query.get('currency')),
     verifyPrice: Number((await db.one("SELECT value FROM app_config WHERE key = 'verification_price'"))?.value ?? 120),
   }));
 
   router.get('/api/plans', requireUser, async (ctx) => {
     const current = plans.planOf(ctx.user);
     const last = await db.many('SELECT * FROM payments WHERE user_id = $1 ORDER BY created_at DESC LIMIT 5', [ctx.user.id]);
+    const currency = pickCurrency(ctx.query.get('currency'));
     return {
-      plans: await catalogue(),
+      plans: await catalogue(currency),
       periods: Object.keys(plans.PERIODS).map((id) => ({ id, label: plans.PERIOD_LABELS[id], days: plans.PERIODS[id] })),
-      currency: plans.CURRENCY,
+      currency,
+      currencies: plans.CURRENCIES,
+      usdRate: currency === 'USD' ? await plans.usdRate() : null,
       current: { plan: current.id, until: current.until, unlimited: current.unlimited },
       payments: { ready: config.services().payments.configured },
       momo: await momoInfo(ctx.user.id),
@@ -182,8 +187,11 @@ function register(router) {
       throw new HttpError(503, 'payments_offline', 'Online payment is being connected right now. Please try again shortly.');
     }
     limiter.hit(`checkout:${ctx.user.id}`, 10, 10 * 60 * 1000);
-    const price = isVerify ? Number(await getConfig('verification_price', 120)) : (await plans.prices())[planId][period];
-    if (!Number.isInteger(price) || price < 1) throw bad('This item is not for sale right now.');
+    // Dollar prices (members outside Ghana) are charged in cedis at the set rate; their bank converts.
+    const currency = isVerify ? plans.CURRENCY : pickCurrency(body.currency);
+    const listed = isVerify ? Number(await getConfig('verification_price', 120)) : (await plans.prices(currency))[planId][period];
+    if (!Number.isInteger(listed) || listed < 1) throw bad('This item is not for sale right now.');
+    const price = currency === 'USD' ? Math.ceil(listed * await plans.usdRate()) : listed;
     const itemName = isVerify ? 'TEMPOFX blue check' : `TEMPOFX ${plans.PLANS[planId].name}, ${plans.PERIOD_LABELS[period]}`;
     const reference = `TFX${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}`.toUpperCase();
     await db.query(

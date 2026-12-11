@@ -367,6 +367,24 @@ function register(router) {
       }
       changes.plan_prices = out;
     }
+    if ('plan_prices_usd' in body) {
+      const v = body.plan_prices_usd;
+      const out = {};
+      for (const p of ['pro', 'promax']) {
+        out[p] = {};
+        for (const k of Object.keys(plans.PERIODS)) {
+          const n = Number(v && v[p] && v[p][k]);
+          if (!Number.isInteger(n) || n < 1 || n > 10000) throw bad('Every dollar price must be a whole number of dollars.');
+          out[p][k] = n;
+        }
+      }
+      changes.plan_prices_usd = out;
+    }
+    if ('usd_ghs_rate' in body) {
+      const n = Number(body.usd_ghs_rate);
+      if (!Number.isFinite(n) || n <= 1 || n >= 100) throw bad('The dollar rate must be the number of cedis for 1 dollar, for example 11.5.');
+      changes.usd_ghs_rate = Math.round(n * 100) / 100;
+    }
     if ('announcement' in body) {
       const v = typeof body.announcement === 'string' ? str(body.announcement, 240) : null;
       if (v === null) throw bad('Announcement must be 240 characters or fewer.');

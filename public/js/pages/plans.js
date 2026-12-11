@@ -71,11 +71,18 @@ async function confirmPayment(root, ctx, reference, back) {
     h('div', { class: 'form-actions' }, h('button', { class: 'btn btn-ghost', type: 'button', onclick: back }, 'Back to plans'))));
 }
 
-export async function startCheckout(plan, period, btn) {
+// Members in Ghana see cedis; everyone else sees US dollars. A member can switch on the Plans page.
+export function preferredCurrency() {
+  try { const v = localStorage.getItem('tfx.currency'); if (v === 'GHS' || v === 'USD') return v; } catch { /* storage unavailable */ }
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  return tz === 'Africa/Accra' || !tz ? 'GHS' : 'USD';
+}
+
+export async function startCheckout(plan, period, btn, currency = preferredCurrency()) {
   const label = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Opening secure checkout'; }
   try {
-    const r = await api.post('/api/plans/checkout', { plan, period });
+    const r = await api.post('/api/plans/checkout', { plan, period, currency });
     location.href = r.authorizationUrl;
   } catch (err) {
     toast(err.message, 'error');
@@ -91,7 +98,7 @@ export async function render(root, ctx) {
   clear(root, loading('Loading plans'));
   let data, quota;
   try {
-    [data, quota] = await Promise.all([api.get('/api/plans'), api.get('/api/analyses/quota').catch(() => null)]);
+    [data, quota] = await Promise.all([api.get(`/api/plans?currency=${preferredCurrency()}`), api.get('/api/analyses/quota').catch(() => null)]);
   } catch (err) {
     return clear(root, errorBlock(err.message, () => render(root, ctx)));
   }
@@ -118,7 +125,13 @@ export async function render(root, ctx) {
   const toggle = h('div', { class: 'period-toggle', role: 'radiogroup', 'aria-label': 'How long' });
 
   // Pay by Mobile Money while online checkout is not live: the founder confirms and the plan switches on.
-  const momoOn = !data.payments.ready && data.momo && data.momo.number;
+  const usd = data.currency === 'USD';
+  const momoOn = !data.payments.ready && data.momo && data.momo.number && !usd;
+  const currencySwitch = h('div', { class: 'cur-switch', role: 'radiogroup', 'aria-label': 'Currency' },
+    [['GHS', 'GH₵ Ghana'], ['USD', 'US$ Other countries']].map(([c, l]) => h('button', {
+      type: 'button', role: 'radio', 'aria-checked': String(data.currency === c), class: data.currency === c ? 'on' : '',
+      onclick: () => { try { localStorage.setItem('tfx.currency', c); } catch { /* storage unavailable */ } render(root, ctx); },
+    }, l)));
   const momoBox = h('section', { class: 'panel panel-pad momo-pay', id: 'momo-pay', hidden: true });
   const PERIOD_TEXT = { week: '1 week', month: '1 month', quarter: '3 months' };
   const drawMomoStatus = (m) => {
@@ -201,6 +214,7 @@ export async function render(root, ctx) {
     if (cur.unlimited) cta = h('span', { class: 'plan-cta-note' }, 'Included in your account');
     else if (p.id === 'free') cta = h('span', { class: 'plan-cta-note' }, isCurrent ? 'Your current plan' : 'Included with every account');
     else if (lower) cta = h('span', { class: 'plan-cta-note' }, `Available after ${planName(cur.plan)} ends`);
+    else if (!data.payments.ready && usd) cta = h('button', { class: 'btn btn-ghost btn-block', type: 'button', disabled: true }, 'Card payments open soon');
     else if (!data.payments.ready && !momoOn) cta = h('button', { class: 'btn btn-ghost btn-block', type: 'button', disabled: true }, 'Payments open shortly');
     else if (!data.payments.ready && data.momo.pending) cta = h('button', { class: 'btn btn-ghost btn-block', type: 'button', disabled: true }, 'Payment being confirmed');
     else if (!data.payments.ready) {
@@ -212,7 +226,7 @@ export async function render(root, ctx) {
     else {
       const btn = h('button', { class: `btn ${p.id === 'promax' ? 'btn-gold' : 'btn-primary'} btn-block`, type: 'button' },
         isCurrent ? `Add ${period === 'quarter' ? '3 months' : `1 ${period}`} to ${p.name}` : `Get ${p.name}`);
-      btn.addEventListener('click', () => startCheckout(p.id, period, btn));
+      btn.addEventListener('click', () => startCheckout(p.id, period, btn, data.currency));
       cta = btn;
     }
     const price = p.prices ? p.prices[period] : 0;
@@ -227,7 +241,7 @@ export async function render(root, ctx) {
         p.prices
           ? [h('b', null, money(price, data.currency)), h('span', null, `/ ${PER[period]}`)]
           : [h('b', null, money(0, data.currency)), h('span', null, 'forever')]),
-      h('p', { class: 'plan-sub' }, p.prices ? `About ${money(Math.max(1, Math.round(perDay)), data.currency)} a day` : 'No card needed'),
+      h('p', { class: 'plan-sub' }, p.prices ? `About ${usd ? `$${perDay.toFixed(2)}` : money(Math.max(1, Math.round(perDay)), data.currency)} a day` : 'No card needed'),
       h('ul', { class: 'plan-features' }, p.features.map((f) => h('li', null, icon('check'), f))),
       h('div', { class: 'plan-cta' }, cta));
   };
@@ -246,20 +260,25 @@ export async function render(root, ctx) {
   clear(root,
     h('div', { class: 'page-head' }, h('div', null,
       h('h1', null, 'Plans'),
-      h('p', { class: 'lede' }, momoOn
+      h('p', { class: 'lede' }, usd
+        ? 'Prices in US dollars for traders outside Ghana. Pay with any Visa or Mastercard; your plan switches on the moment the payment goes through.'
+        : momoOn
         ? 'Pay with Mobile Money (MTN, Telecel or AirtelTigo). Your plan switches on as soon as the payment is confirmed.'
         : 'Pay with mobile money or any card. Your plan switches on the moment the payment goes through.'))),
     status,
     data.current.plan !== 'free' || data.current.unlimited ? telegramCard({ vipFirst: true }) : null,
-    h('div', { class: 'plans-bar' }, toggle, momoOn ? null : payMethods()),
+    h('div', { class: 'plans-bar' }, toggle, currencySwitch, momoOn || usd ? null : payMethods()),
     grid,
+    usd ? h('p', { class: 'cur-note' }, data.payments.ready
+      ? `Prices in US dollars. Paystack charges your card in Ghana cedis (about GH₵${data.usdRate} for $1) and your bank converts it. Visa and Mastercard from any country work.`
+      : 'Prices in US dollars for members outside Ghana. International card payments open very soon. In Ghana? Choose GH₵ above to pay with Mobile Money.') : null,
     momoBox,
     h('section', { class: 'plan-facts panel panel-pad' },
       momoOn
         ? h('div', null, h('b', null, 'Quick'), h('p', null, 'The TEMPOFX team confirms Mobile Money payments and switches your plan on, usually within minutes.'))
         : h('div', null, h('b', null, 'Instant'), h('p', null, 'Paystack confirms your payment and TEMPOFX turns your plan on by itself, usually within seconds.')),
       h('div', null, h('b', null, 'No auto-charge'), h('p', null, 'Plans end on their own. You only pay again if you choose to renew.')),
-      h('div', null, h('b', null, 'From anywhere'), h('p', null, 'Prices are in Ghana cedis. Cards from any country work; your bank converts the amount for you.'))),
+      h('div', null, h('b', null, 'From anywhere'), h('p', null, usd ? 'TEMPOFX works in every country, in your own time zone. Cards from any country work; your bank converts the amount for you.' : 'Prices are in Ghana cedis. Cards from any country work; your bank converts the amount for you.'))),
     cur.unlimited ? null : h('a', { class: 'upgrade-card plan-invite', href: '/invite', 'data-link': true },
       h('span', { class: 'upgrade-icon' }, icon('heart')),
       h('div', { class: 'grow' }, h('b', null, 'Or earn Pro for free'), h('p', null, 'Invite friends. Every friend who upgrades adds 7 free days to your plan.')),

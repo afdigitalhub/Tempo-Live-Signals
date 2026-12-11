@@ -302,6 +302,26 @@ test('referrals: invited friends get 2 extra free analyses; the inviter gets 7 f
   assert.equal((await ama.get('/api/admin/referrals')).status, 403);
 });
 
+test('members outside Ghana see dollar prices; a dollar plan is charged in cedis at the founder\'s rate', async () => {
+  const kwame = client(srv.base);
+  await kwame.post('/api/auth/register', { displayName: 'Kwame Abroad', email: 'kwame.abroad@test.dev', password: 'StrongPass2026' });
+  const d = (await kwame.get('/api/plans?currency=USD')).data;
+  assert.equal(d.currency, 'USD', JSON.stringify(d).slice(0, 300));
+  assert.deepEqual(d.plans[1].prices, { week: 5, month: 15, quarter: 40 });
+  assert.equal(d.usdRate, 11.5);
+  assert.equal((await kwame.get('/api/plans?currency=XYZ')).data.currency, 'GHS', 'unknown currency falls back to cedis');
+  assert.equal((await founder.put('/api/admin/config', { usd_ghs_rate: 12, plan_prices_usd: { pro: { week: 6, month: 16, quarter: 45 }, promax: { week: 12, month: 32, quarter: 90 } } })).status, 200);
+  assert.equal((await founder.put('/api/admin/config', { usd_ghs_rate: 0.5 })).status, 400);
+  assert.equal((await founder.put('/api/admin/config', { plan_prices_usd: { pro: { week: 0 } } })).status, 400);
+  assert.deepEqual((await kwame.get('/api/plans?currency=USD')).data.plans[1].prices, { week: 6, month: 16, quarter: 45 });
+  const r = await kwame.post('/api/plans/checkout', { plan: 'pro', period: 'month', currency: 'USD' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const init = paystack.inits.at(-1);
+  assert.equal(init.currency, 'GHS');
+  assert.equal(init.amount, 16 * 12 * 100, '$16 × 12 cedis, in pesewas');
+});
+
+
 test('the public pricing list works without an account', async () => {
   const { resetDatabase: reset, startServer: start, client: cl } = require('./helpers');
   reset();
