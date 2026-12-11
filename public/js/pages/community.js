@@ -9,6 +9,28 @@ const TOPICS = [
   { id: 'questions', label: 'Questions', hint: 'Ask the community anything about trading' },
 ];
 const topicLabel = (id) => (TOPICS.find((t) => t.id === id) || { label: id }).label;
+const IDEA_PAIRS = ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'GBPJPY', 'XAGUSD', 'USDCHF', 'AUDUSD', 'NZDUSD', 'USDCAD', 'EURJPY', 'EURGBP', 'AUDJPY',
+  'US30', 'NAS100', 'SPX500', 'GER40', 'UK100', 'USOIL', 'UKOIL', 'BTCUSD', 'ETHUSD', 'SOLUSD'];
+const OUTCOME_LABEL = { tp: 'Hit target', sl: 'Hit stop loss', be: 'Break-even' };
+
+// A trade idea's pair, direction and result. Its author marks how it ended.
+function ideaBar(post) {
+  const bar = h('div', { class: 'cm-idea' });
+  const paint = () => {
+    const i = post.idea;
+    clear(bar,
+      h('span', { class: `decision ${i.direction}` }, i.direction), h('b', { class: 'cm-idea-pair' }, i.pair),
+      i.outcome ? h('span', { class: `cm-outcome ${i.outcome}` }, icon(i.outcome === 'tp' ? 'check' : i.outcome === 'sl' ? 'x' : 'pause'), OUTCOME_LABEL[i.outcome])
+        : h('span', { class: 'cm-outcome open' }, icon('clock'), 'Running'),
+      post.canMarkResult && !i.outcome ? h('span', { class: 'cm-mark' }, h('small', null, 'How did it end?'),
+        [['tp', 'TP'], ['sl', 'SL'], ['be', 'BE']].map(([v, l]) => h('button', { type: 'button', class: `cm-mark-btn ${v}`, onclick: async () => {
+          try { const r = await api.post(`/api/community/posts/${post.id}/result`, { outcome: v }); post.idea = r.post.idea; paint(); toast('Result saved', 'ok'); } catch (err) { toast(err.message, 'error'); }
+        } }, l))) : null);
+  };
+  paint();
+  return bar;
+}
+
 const REASONS = [['scam', 'Scam or fake promise'], ['spam', 'Spam or advertising'], ['abuse', 'Rude or abusive'], ['other', 'Something else']];
 
 // Keeps every "9 hours ago" correct while the page is open.
@@ -132,6 +154,7 @@ function postCard(post, ctx, { open = false, onRemoved } = {}) {
       authorAvatar(post.author),
       h('div', { class: 'cm-who' }, nameLine(post.author), h('div', { class: 'cm-meta' }, timeEl(post.createdAt), h('a', { class: `cm-topic t-${post.topic}`, href: `/community?topic=${post.topic}`, 'data-link': true }, topicLabel(post.topic)))),
       h('div', { class: 'cm-menu-wrap' }, more)),
+    post.idea ? ideaBar(post) : null,
     text, readMore,
     post.imageUrl ? h('button', { class: 'cm-image', type: 'button', 'aria-label': 'Open picture', onclick: () => lightbox(post.imageUrl) }, h('img', { src: post.imageUrl, alt: `Picture shared by ${post.author.name}`, loading: 'lazy' })) : null,
     h('footer', { class: 'cm-actions' }, likeBtn, commentBtn,
@@ -178,7 +201,7 @@ function postCard(post, ctx, { open = false, onRemoved } = {}) {
 }
 
 function composer(ctx, onPosted, startTopic) {
-  let topic = startTopic || '';
+  let topic = TOPICS.some((t) => t.id === startTopic) ? startTopic : '';
   let image = null;
   let imageId = null;
   const text = h('textarea', { class: 'input cm-input', rows: 3, maxlength: 2000, placeholder: 'Share an idea, a lesson that helped you, or ask a question', 'aria-label': 'Your post' });
@@ -187,6 +210,25 @@ function composer(ctx, onPosted, startTopic) {
   const preview = h('div', { class: 'cm-preview' });
   const chips = h('div', { class: 'cm-topic-pick', role: 'radiogroup', 'aria-label': 'Topic' });
   const post = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Post');
+  // Trade idea: a pair and BUY or SELL. Others can follow how it plays out.
+  let idea = startTopic === 'ideas' ? { pair: 'XAUUSD', direction: '' } : null;
+  const ideaRow = h('div', { class: 'cm-compose-row cm-idea-pick' });
+  const topicRow = h('div', { class: 'cm-compose-row' }, h('span', { class: 'cm-compose-label' }, 'Topic'), chips);
+  const ideaToggle = h('button', { class: 'btn btn-ghost btn-sm', type: 'button' }, icon('chart'), 'Trade idea');
+  const paintIdea = () => {
+    ideaToggle.classList.toggle('on', Boolean(idea));
+    ideaToggle.setAttribute('aria-pressed', String(Boolean(idea)));
+    topicRow.hidden = Boolean(idea);
+    if (!idea) return clear(ideaRow);
+    const pair = h('select', { class: 'input input-sm', 'aria-label': 'Pair' }, IDEA_PAIRS.map((p) => h('option', { value: p, selected: p === idea.pair }, p)));
+    pair.addEventListener('change', () => { idea.pair = pair.value; });
+    return clear(ideaRow, h('span', { class: 'cm-compose-label' }, 'Idea'), pair,
+      h('div', { class: 'cm-dir', role: 'radiogroup', 'aria-label': 'Direction' }, ['BUY', 'SELL'].map((d) => h('button', {
+        type: 'button', role: 'radio', 'aria-checked': String(idea.direction === d), class: `cm-dir-btn ${d} ${idea.direction === d ? 'on' : ''}`,
+        onclick: () => { idea.direction = d; paintIdea(); },
+      }, d))));
+  };
+  ideaToggle.addEventListener('click', () => { idea = idea ? null : { pair: 'XAUUSD', direction: '' }; paintIdea(); });
   const paintChips = () => clear(chips, TOPICS.map((t) => h('button', {
     type: 'button', role: 'radio', 'aria-checked': String(t.id === topic), class: `chip ${t.id === topic ? 'on' : ''}`, title: t.hint,
     onclick: () => { topic = t.id; paintChips(); },
@@ -212,19 +254,21 @@ function composer(ctx, onPosted, startTopic) {
   const form = h('form', { class: 'cm-composer panel' },
     h('div', { class: 'cm-compose-top' }, avatar(ctx.user), text),
     preview,
-    h('div', { class: 'cm-compose-row' }, h('span', { class: 'cm-compose-label' }, 'Topic'), chips),
+    ideaRow, topicRow,
     h('div', { class: 'cm-compose-foot' },
-      h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => file.click() }, icon('image'), 'Add chart or picture'), file,
+      h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => file.click() }, icon('image'), 'Add chart'), file, ideaToggle,
       h('span', { class: 'spacer' }), count, post));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!text.value.trim()) return toast('Write your post first.', 'error');
-    if (!topic) return toast('Choose a topic for your post.', 'error');
+    if (idea && !idea.direction) return toast('Choose BUY or SELL for your trade idea.', 'error');
+    if (!idea && !topic) return toast('Choose a topic for your post.', 'error');
     post.disabled = true;
     post.textContent = 'Posting';
     try {
       if (image && !imageId) imageId = (await api.upload('/api/community/images', image)).imageId;
-      const r = await api.post('/api/community/posts', { topic, body: text.value, imageId });
+      const r = await api.post('/api/community/posts', idea ? { body: text.value, imageId, idea } : { topic, body: text.value, imageId });
+      if (idea) { idea = { pair: idea.pair, direction: '' }; paintIdea(); }
       text.value = '';
       count.textContent = '0 / 2000';
       text.style.height = '';
@@ -237,6 +281,7 @@ function composer(ctx, onPosted, startTopic) {
     post.disabled = false;
     post.textContent = 'Post';
   });
+  paintIdea();
   return form;
 }
 
@@ -258,7 +303,7 @@ export async function render(root, ctx) {
   if (ctx.params && ctx.params.id) { await singlePost(root, ctx); return stop; }
 
   const qs = new URLSearchParams(location.search);
-  let topic = TOPICS.some((t) => t.id === qs.get('topic')) ? qs.get('topic') : '';
+  let topic = TOPICS.some((t) => t.id === qs.get('topic')) || qs.get('topic') === 'ideas' ? qs.get('topic') : '';
   let sort = qs.get('sort') === 'top' ? 'top' : 'latest';
   let next = null;
 
@@ -276,7 +321,7 @@ export async function render(root, ctx) {
 
   const paintFilters = () => clear(filters,
     h('div', { class: 'chips cm-topics', role: 'group', 'aria-label': 'Topic' },
-      [{ id: '', label: 'All posts' }, ...TOPICS].map((t) => h('button', { type: 'button', class: `chip ${t.id === topic ? 'on' : ''}`, onclick: () => { topic = t.id; sync(); load(); } }, t.label))),
+      [{ id: '', label: 'All posts' }, { id: 'ideas', label: 'Trade ideas' }, ...TOPICS].map((t) => h('button', { type: 'button', class: `chip ${t.id === topic ? 'on' : ''}`, onclick: () => { topic = t.id; sync(); load(); } }, t.label))),
     h('div', { class: 'cm-sort', role: 'group', 'aria-label': 'Sort' },
       [['latest', 'Latest'], ['top', 'Top this month']].map(([v, l]) => h('button', { type: 'button', class: v === sort ? 'on' : '', onclick: () => { sort = v; sync(); load(); } }, l))));
   const sync = () => {
@@ -289,15 +334,16 @@ export async function render(root, ctx) {
 
   const empty = () => h('div', { class: 'cm-empty panel' },
     h('span', { class: 'upgrade-icon' }, icon('users')),
-    h('b', null, topic ? `No posts in ${topicLabel(topic)} yet` : 'No posts yet'),
-    h('p', { class: 'muted' }, 'Be the first. Share an idea, a lesson that helped you, or a question for other traders.'));
+    h('b', null, topic === 'ideas' ? 'No trade ideas yet' : topic ? `No posts in ${topicLabel(topic)} yet` : 'No posts yet'),
+    h('p', { class: 'muted' }, topic === 'ideas' ? 'Share your first idea: tap Trade idea, choose the pair and BUY or SELL, add your chart, and mark the result when it ends.' : 'Be the first. Share an idea, a lesson that helped you, or a question for other traders.'));
 
   async function load(append = false) {
     if (!append) { next = null; clear(feed, loading('')); }
     moreBtn.disabled = true;
     try {
       const p = new URLSearchParams({ sort });
-      if (topic) p.set('topic', topic);
+      if (topic === 'ideas') p.set('ideas', '1');
+      else if (topic) p.set('topic', topic);
       if (append && next) p.set(sort === 'top' ? 'offset' : 'before', next);
       const r = await api.get(`/api/community/posts?${p}`);
       if (!append) clear(feed);
@@ -319,7 +365,7 @@ export async function render(root, ctx) {
   moreBtn.addEventListener('click', () => load(true));
 
   const comp = composer(ctx, (post) => {
-    if (topic && post.topic !== topic) { topic = post.topic; sync(); load(); return; }
+    if (topic && !(topic === 'ideas' ? post.idea : post.topic === topic)) { topic = post.idea ? 'ideas' : post.topic; sync(); load(); return; }
     feed.querySelector('.cm-empty')?.remove();
     const firstNormal = [...feed.children].find((c) => !c.classList.contains('pinned'));
     feed.insertBefore(postCard(post, ctx), firstNormal || null);

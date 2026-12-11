@@ -1,4 +1,5 @@
 import { newsShield } from '../news.js';
+import { leaderboardPanel } from '../today.js';
 import { telegramCard } from '../telegram.js';
 import { api } from '../api.js';
 import { mountAccount } from './account-panel.js';
@@ -157,6 +158,7 @@ export async function render(root, ctx) {
         h('a', { class: 'btn btn-ghost btn-sm', href: '/invite', 'data-link': true }, icon('heart'), 'Invite friends'))),
     d.announcement ? h('div', { class: 'announcement' }, icon('info'), h('span', null, d.announcement)) : null,
     newsShield(),
+    leaderboardPanel(),
     planReminder(u),
     telegramCard(),
     u.avatarUrl ? null : photoPrompt(ctx),

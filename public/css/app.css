@@ -1645,3 +1645,65 @@ body.dm-open .ast-root { display: none; }
   .mk-chart .tm { gap: 8px; }
 }
 body.mk-chart-open .ast-root { display: none; }
+
+/* Today on TEMPOFX: streak, gold poll and next news, on the first screen */
+.td { border: 1px solid var(--line-soft); background: var(--navy); border-radius: 16px; padding: 12px 14px; margin-bottom: 12px; display: grid; gap: 10px; }
+.td-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.td-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.td-chip svg { width: 15px; height: 15px; }
+.td-chip small { font-weight: 500; color: var(--muted); }
+.td-chip.streak.on { color: #f59e0b; border-color: rgba(245, 158, 11, .45); }
+.td-chip.news { color: var(--text); border-color: rgba(239, 68, 68, .45); }
+.td-chip.news svg { color: #ef4444; }
+.td-poll { display: grid; grid-template-columns: 1fr auto; gap: 10px 14px; align-items: center; }
+.td-poll-q b { display: block; font-size: 15px; }
+.td-poll-q small { color: var(--muted); font-size: 12.5px; }
+.td-vote { display: flex; gap: 8px; }
+.td-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 18px; border-radius: 12px; font-weight: 800; font-size: 15px; border: 1px solid transparent; cursor: pointer; }
+.td-btn svg { width: 18px; height: 18px; }
+.td-btn.up { background: rgba(22, 163, 74, .16); color: #22c55e; border-color: rgba(34, 197, 94, .4); }
+.td-btn.down { background: rgba(239, 68, 68, .14); color: #f87171; border-color: rgba(248, 113, 113, .4); }
+.td-btn:hover { filter: brightness(1.15); }
+.td-result { grid-column: 1 / -1; display: grid; gap: 6px; }
+.td-bar { display: flex; height: 10px; border-radius: 6px; overflow: hidden; background: var(--line-soft); }
+.td-bar i.up { background: #22c55e; } .td-bar i.down { background: #ef4444; }
+.td-bar-legend { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 700; }
+.td-bar-legend .up { color: #22c55e; } .td-bar-legend .down { color: #f87171; }
+.td-change { background: none; border: 0; color: var(--muted); font-size: 12.5px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; padding: 6px; }
+.td-last { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.td-last svg { width: 15px; height: 15px; }
+.td-last.right b { color: #22c55e; }
+@media (max-width: 560px) { .td-poll { grid-template-columns: 1fr; } .td-vote .td-btn { flex: 1; justify-content: center; } }
+
+/* Dashboard: gold poll leaderboard */
+.lb { margin-bottom: 16px; }
+.lb-champ { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: linear-gradient(90deg, rgba(245, 184, 61, .14), transparent); border: 1px solid rgba(245, 184, 61, .35); margin-bottom: 12px; }
+.lb-champ small { display: block; color: var(--muted); font-size: 12.5px; }
+.lb-champ b { display: block; font-size: 16px; }
+.lb-cup { color: #f5b83d; display: inline-flex; } .lb-cup svg { width: 26px; height: 26px; }
+.lb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lb-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; }
+.lb-list li.me { background: var(--raised); }
+.lb-rank { width: 22px; text-align: center; font-weight: 800; color: var(--muted); }
+.lb-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-note { margin: 10px 0 0; font-size: 12.5px; }
+
+/* Community: trade ideas */
+.cm-idea { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 8px; }
+.cm-idea-pair { font-size: 15px; letter-spacing: .01em; }
+.cm-outcome { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 700; border: 1px solid var(--line); color: var(--muted); }
+.cm-outcome svg { width: 13px; height: 13px; }
+.cm-outcome.tp { color: #22c55e; border-color: rgba(34, 197, 94, .45); }
+.cm-outcome.sl { color: #f87171; border-color: rgba(248, 113, 113, .45); }
+.cm-mark { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.cm-mark small { color: var(--muted); }
+.cm-mark-btn { min-width: 44px; min-height: 36px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--text); font-weight: 800; cursor: pointer; }
+.cm-mark-btn.tp:hover { border-color: #22c55e; color: #22c55e; } .cm-mark-btn.sl:hover { border-color: #f87171; color: #f87171; }
+.cm-idea-pick { gap: 10px; flex-wrap: wrap; }
+.cm-dir { display: inline-flex; gap: 6px; }
+.cm-dir-btn { min-height: 38px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--text); font-weight: 800; cursor: pointer; }
+.cm-dir-btn.BUY.on { background: rgba(22, 163, 74, .18); border-color: #22c55e; color: #22c55e; }
+.cm-dir-btn.SELL.on { background: rgba(239, 68, 68, .16); border-color: #f87171; color: #f87171; }
+.cm-compose-foot .btn.on { border-color: var(--blue); color: var(--text); }
+.cm-compose-row[hidden] { display: none; }
+.td-poll-q small { display: block; line-height: 1.4; margin-top: 2px; }

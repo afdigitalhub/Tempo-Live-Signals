@@ -14,6 +14,10 @@ const plans = require('../lib/plans');
 const push = require('../lib/push');
 
 const TOPICS = ['forex', 'signals', 'lessons', 'questions'];
+// Pairs a trade idea can be about (the Markets pairs).
+const IDEA_PAIRS = ['XAUUSD', 'XAGUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'USDCHF', 'AUDUSD', 'NZDUSD', 'USDCAD', 'EURJPY', 'GBPJPY', 'EURGBP', 'AUDJPY',
+  'US30', 'NAS100', 'SPX500', 'GER40', 'UK100', 'USOIL', 'UKOIL', 'BTCUSD', 'ETHUSD', 'SOLUSD'];
+const OUTCOMES = ['tp', 'sl', 'be'];
 const REASONS = ['scam', 'spam', 'abuse', 'other'];
 const PAGE = 15;
 const isStaff = (u) => u.role === 'founder' || u.role === 'admin';
@@ -77,6 +81,8 @@ function publicPost(r, me) {
     liked: Boolean(r.liked),
     createdAt: r.created_at,
     editedAt: r.edited_at,
+    idea: r.idea_direction ? { pair: r.idea_pair, direction: r.idea_direction, outcome: r.idea_outcome || null } : null,
+    canMarkResult: Boolean(r.idea_direction) && r.user_id === me.id,
     author: author(r),
     canDelete: r.user_id === me.id || isStaff(me),
     canPin: isStaff(me),
@@ -93,6 +99,7 @@ async function livePost(id) {
 function register(router) {
   router.get('/api/community/posts', requireUser, async (ctx) => {
     const topic = ctx.query.get('topic') || '';
+    const ideas = ctx.query.get('ideas') === '1';
     const sort = ctx.query.get('sort') === 'top' ? 'top' : 'latest';
     const before = ctx.query.get('before') || '';
     if (topic && !TOPICS.includes(topic)) throw bad('Unknown topic.');
@@ -101,21 +108,21 @@ function register(router) {
     if (sort === 'top') {
       const offset = Math.max(0, Math.min(500, Number(ctx.query.get('offset')) || 0));
       rows = await db.many(
-        `${POST_SELECT} WHERE p.deleted_at IS NULL AND ($2 = '' OR p.topic = $2) AND p.created_at > now() - interval '30 days'
+        `${POST_SELECT} WHERE p.deleted_at IS NULL AND ($2 = '' OR p.topic = $2) AND (NOT $4 OR p.idea_direction IS NOT NULL) AND p.created_at > now() - interval '30 days'
           ORDER BY (p.like_count * 2 + p.comment_count) DESC, p.created_at DESC LIMIT ${PAGE + 1} OFFSET $3`,
-        [ctx.user.id, topic, offset]);
+        [ctx.user.id, topic, offset, ideas]);
     } else {
       rows = await db.many(
         `${POST_SELECT} WHERE p.deleted_at IS NULL AND ($2 = '' OR p.topic = $2) AND ($3 = '' OR p.created_at < $3::timestamptz)
-          AND ($3 <> '' OR NOT p.pinned)
+          AND (NOT $4 OR p.idea_direction IS NOT NULL) AND ($3 <> '' OR $4 OR NOT p.pinned)
           ORDER BY p.created_at DESC LIMIT ${PAGE + 1}`,
-        [ctx.user.id, topic, before]);
+        [ctx.user.id, topic, before, ideas]);
     }
     const more = rows.length > PAGE;
     rows = rows.slice(0, PAGE);
     // Pinned posts lead the first page of the latest feed.
     let pinned = [];
-    if (sort === 'latest' && !before) {
+    if (sort === 'latest' && !before && !ideas) {
       pinned = await db.many(`${POST_SELECT} WHERE p.deleted_at IS NULL AND p.pinned AND ($2 = '' OR p.topic = $2) ORDER BY p.created_at DESC LIMIT 3`, [ctx.user.id, topic]);
     }
     const stats = await db.one(`SELECT
@@ -146,7 +153,7 @@ function register(router) {
 
   router.post('/api/community/posts', requireUser, async (ctx) => {
     const body = await ctx.json();
-    if (!TOPICS.includes(body.topic)) throw bad('Choose a topic for your post.');
+    if (!body.idea && !TOPICS.includes(body.topic)) throw bad('Choose a topic for your post.');
     const text = cleanText(body.body, 2000, 'post');
     guard(ctx.user, text);
     let imageId = null;
@@ -158,11 +165,33 @@ function register(router) {
       if (!f) throw bad('That image could not be used. Please add it again.');
       imageId = f.id;
     }
+    let idea = null;
+    if (body.idea) {
+      const pair = String(body.idea.pair || '').toUpperCase();
+      const direction = String(body.idea.direction || '').toUpperCase();
+      if (!IDEA_PAIRS.includes(pair)) throw bad('Choose the pair for your trade idea.');
+      if (!['BUY', 'SELL'].includes(direction)) throw bad('Choose BUY or SELL for your trade idea.');
+      idea = { pair, direction };
+    }
     limiter.hit(`community-post:${ctx.user.id}`, isStaff(ctx.user) ? 100 : 10, 24 * 60 * 60 * 1000);
-    const p = await db.one('INSERT INTO community_posts (user_id, topic, body, image_file_id) VALUES ($1,$2,$3,$4) RETURNING id', [ctx.user.id, body.topic, text, imageId]);
+    const p = await db.one(
+      'INSERT INTO community_posts (user_id, topic, body, image_file_id, idea_pair, idea_direction) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
+      [ctx.user.id, idea ? 'signals' : body.topic, text, imageId, idea ? idea.pair : null, idea ? idea.direction : null]);
     await audit(ctx, 'community.posted', { targetType: 'post', targetId: p.id });
     const r = await db.one(`${POST_SELECT} WHERE p.id = $2`, [ctx.user.id, p.id]);
     ctx.status = 201;
+    return { post: publicPost(r, ctx.user) };
+  });
+
+  // The author of a trade idea marks how it ended: target hit, stop loss hit, or break-even.
+  router.post('/api/community/posts/:id/result', requireUser, async (ctx) => {
+    const p = await livePost(ctx.params.id);
+    if (!p.idea_direction) throw bad('Only trade ideas have a result.');
+    if (p.user_id !== ctx.user.id) throw forbidden('Only the member who shared this idea can mark its result.');
+    const outcome = (await ctx.json()).outcome;
+    if (!(outcome === null || OUTCOMES.includes(outcome))) throw bad('Choose TP, SL or break-even.');
+    await db.query('UPDATE community_posts SET idea_outcome = $2 WHERE id = $1', [p.id, outcome]);
+    const r = await db.one(`${POST_SELECT} WHERE p.id = $2`, [ctx.user.id, p.id]);
     return { post: publicPost(r, ctx.user) };
   });
 

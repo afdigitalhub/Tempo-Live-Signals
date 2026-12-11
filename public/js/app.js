@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { dailyCheckin } from './today.js';
 import { getTheme, toggleTheme, onThemeChange } from './theme.js';
 import { mountAssistant, unmountAssistant } from './assistant.js';
 import { h, clear, icon, avatar, verifiedBadge, planBadge, loading, errorBlock } from './ui.js';
@@ -272,6 +273,7 @@ async function render() {
     bottomNav(route.nav));
   clear(root, shell);
   refreshUnread();
+  dailyCheckin(state.user.id);
   document.title = `${route.title} | TEMPOFX LIVE SIGNALS`;
   window.scrollTo(0, 0);
 
