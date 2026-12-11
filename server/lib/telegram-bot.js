@@ -319,6 +319,15 @@ async function send(chatId, text, { keyboard, business, replyTo } = {}) {
   return call('sendMessage', payload);
 }
 
+// Private alert to the founder's Telegram (new member, MoMo payment). Never blocks or breaks the caller.
+function notifyFounder(text) {
+  if (!configured()) return;
+  (async () => {
+    const id = await founderId();
+    if (id) await send(id, String(text).slice(0, 3500));
+  })().catch((err) => console.error('founder alert failed:', err && err.message));
+}
+
 function commandOf(text) {
   const m = /^\/([a-z]+)(@\w+)?(\s|$)/i.exec(text);
   return m ? m[1].toLowerCase() : null;
@@ -491,4 +500,4 @@ async function handleUpdate(update) {
   }
 }
 
-module.exports = { configured, setup, validSecret, handleUpdate, tidy, founderKey, fixedReply, aiReply, appUrl, CHANNEL, CONTACT_EMAIL, CONTACT_PHONE, _secret: secret };
+module.exports = { configured, notifyFounder, setup, validSecret, handleUpdate, tidy, founderKey, fixedReply, aiReply, appUrl, CHANNEL, CONTACT_EMAIL, CONTACT_PHONE, _secret: secret };

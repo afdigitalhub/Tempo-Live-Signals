@@ -15,6 +15,7 @@ const plans = require('../lib/plans');
 const paystack = require('../lib/paystack');
 const referrals = require('../lib/referrals');
 const push = require('../lib/push');
+const bot = require('../lib/telegram-bot');
 
 function publicPayment(p) {
   return {
@@ -160,6 +161,7 @@ function register(router) {
       body: `${ctx.user.display_name} paid for ${plans.PLANS[planId].name} (${plans.PERIOD_LABELS[period]}). Transaction ID ${momoRef}. Tap to approve.`,
       url: '/admin?tab=momo', tag: `momo-${row.id}`, urgent: true,
     }));
+    bot.notifyFounder(`💰 MoMo payment to check: GH₵${price}\n\n${ctx.user.display_name} paid for ${plans.PLANS[planId].name} (${plans.PERIOD_LABELS[period]}).\nTransaction ID: ${momoRef}\nPaid from: ${payerName}, ${payerNumber}\n\nCheck your MoMo, then approve here:\n${bot.appUrl()}/admin?tab=momo`);
     return { momo: await momoInfo(ctx.user.id) };
   });
 

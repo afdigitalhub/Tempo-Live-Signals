@@ -12,6 +12,7 @@ const { hashPassword, verifyPassword, dummyVerify, passwordProblem } = require('
 const sessions = require('../lib/sessions');
 const { audit, publicUser, EMAIL_RE, normEmail, str, getConfig } = require('../lib/common');
 const { sendEmail } = require('../lib/email');
+const bot = require('../lib/telegram-bot');
 
 const LOCK_AFTER = 8;
 const LOCK_MINUTES = 15;
@@ -73,6 +74,11 @@ function register(router) {
     }
     ctx.headers['Set-Cookie'] = await sessions.createSession(user.id, ctx.req, ctx.ip);
     await audit(ctx, isFounderEmail ? 'auth.founder_registered' : 'auth.registered', { actorId: user.id, targetType: 'user', targetId: user.id, details: inviter ? { invitedBy: inviter.id } : {} });
+    if (!isFounderEmail) {
+      db.one('SELECT count(*)::int AS n FROM users').then((r) => bot.notifyFounder(
+        `🎉 New TEMPOFX member\n\nName: ${user.display_name}\nEmail: ${user.email}${inviter ? '\nInvited by a member' : ''}\n\nTotal accounts: ${r ? r.n : '?'}`
+      )).catch(() => {});
+    }
     ctx.status = 201;
     return { user: publicUser(user) };
   });
