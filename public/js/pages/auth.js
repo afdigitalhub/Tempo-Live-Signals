@@ -79,9 +79,11 @@ function login(root, { navigate, setUser }) {
     h('h2', null, 'Sign in'),
     h('p', { class: 'sub' }, 'Welcome back. Pick up where you left off.'),
     form,
+    h('div', { class: 'auth-or' }, h('span', null, 'New to TEMPOFX?')),
+    h('a', { class: 'btn btn-ghost btn-block auth-create', href: '/register', 'data-link': true }, 'Create a free account'),
     h('a', { class: 'tour-link', href: '/register', 'data-link': true },
       h('span', { class: 'tour-play' }, h('span', { class: 'tri' })),
-      h('span', null, h('b', null, 'New to TEMPOFX?'), h('small', null, 'Watch the 20-second tour and create your free account'))),
+      h('span', null, h('b', null, 'See how it works'), h('small', null, 'Watch the 20-second tour, then start free'))),
     h('p', { class: 'auth-foot legal-links' }, h('a', { href: '/about', 'data-link': true }, 'About'), h('a', { href: '/pricing', 'data-link': true }, 'Pricing'), h('a', { href: '/terms', 'data-link': true }, 'Terms'), h('a', { href: '/privacy', 'data-link': true }, 'Privacy'), h('a', { href: '/refunds', 'data-link': true }, 'Refunds')),
   ]));
   email.focus();
@@ -140,9 +142,10 @@ function register(root, { navigate, setUser }) {
   root.append(frame([
     h('h2', null, 'Create your account'),
     h('p', { class: 'sub' }, 'Free to start. Your analyses and journal stay private.'),
+    h('p', { class: 'auth-have' }, 'Already a member? ', h('a', { href: '/login', 'data-link': true }, 'Sign in')),
     invited,
-    tour(),
     form,
+    tour(),
     h('p', { class: 'auth-foot' }, 'Already have an account? ', h('a', { href: '/login', 'data-link': true }, 'Sign in')),
     h('p', { class: 'auth-foot legal-links' }, h('a', { href: '/about', 'data-link': true }, 'About'), h('a', { href: '/pricing', 'data-link': true }, 'Pricing'), h('a', { href: '/terms', 'data-link': true }, 'Terms'), h('a', { href: '/privacy', 'data-link': true }, 'Privacy'), h('a', { href: '/refunds', 'data-link': true }, 'Refunds')),
   ]));

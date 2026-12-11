@@ -1574,3 +1574,10 @@ body.tm-locked .bottomnav, body.tm-locked .ast-root { display: none !important; 
 .momo-status { display: flex; gap: 12px; align-items: flex-start; }
 .momo-status p { margin: 4px 0 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
 .tab-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 999px; background: var(--sell, #ef4444); color: #fff; font-size: 11px; font-weight: 700; }
+
+/* Sign-in: a clear way to create an account */
+.auth-or { display: flex; align-items: center; gap: 12px; margin: 22px 0 12px; color: var(--muted, #93A4C3); font-size: 14px; }
+.auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.auth-create { display: flex; justify-content: center; width: 100%; min-height: 48px; font-weight: 700; text-decoration: none; }
+.auth-have { margin: -4px 0 14px; font-size: 14px; }
+.form + .tour { margin-top: 28px; }
