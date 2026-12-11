@@ -9,6 +9,8 @@ const sessions = require('../lib/sessions');
 const { createResetToken } = require('./auth');
 const plans = require('../lib/plans');
 const { publicPayment } = require('./plans');
+const push = require('../lib/push');
+const referrals = require('../lib/referrals');
 
 const staff = requireRole('founder', 'admin');
 const founderOnly = requireRole('founder');
@@ -43,6 +45,7 @@ function register(router) {
         (SELECT count(*) FROM users WHERE seen_at > now() - ${sessions.ONLINE_WINDOW_SQL})::int AS online_now,
         (SELECT count(*) FROM users WHERE is_verified AND role <> 'founder')::int AS verified,
         (SELECT count(*) FROM verification_requests WHERE status = 'pending')::int AS pending_verifications,
+        (SELECT count(*) FROM momo_requests WHERE status = 'pending')::int AS pending_momo,
         (SELECT count(*) FROM password_help_requests WHERE handled_at IS NULL)::int AS password_help,
         (SELECT count(*) FROM users WHERE plan = 'pro' AND plan_until > now())::int AS pro_active,
         (SELECT count(DISTINCT coalesce(post_id, comment_id)) FROM community_reports WHERE handled_at IS NULL)::int AS community_reports,
@@ -65,7 +68,7 @@ function register(router) {
         round(avg(duration_ms) FILTER (WHERE status = 'completed'))::int AS avg_ms
       FROM analyses WHERE created_at > now() - interval '7 days'`);
     return {
-      counts: { users: c.users, onlineNow: c.online_now, verified: c.verified, pendingVerifications: c.pending_verifications, passwordHelp: c.password_help, proActive: c.pro_active, communityReports: c.community_reports, proMaxActive: c.promax_active, revenueMonth: c.revenue_month / 100, revenueTotal: c.revenue_total / 100, newUsers7d: c.users_7d, suspended: c.suspended, active24h: c.active_24h, analyses: c.analyses, analyses24h: c.analyses_24h, journalTrades: c.trades },
+      counts: { users: c.users, onlineNow: c.online_now, verified: c.verified, pendingVerifications: c.pending_verifications, pendingMomo: c.pending_momo, passwordHelp: c.password_help, proActive: c.pro_active, communityReports: c.community_reports, proMaxActive: c.promax_active, revenueMonth: c.revenue_month / 100, revenueTotal: c.revenue_total / 100, newUsers7d: c.users_7d, suspended: c.suspended, active24h: c.active_24h, analyses: c.analyses, analyses24h: c.analyses_24h, journalTrades: c.trades },
       analysis7d: analysisHealth,
       health: {
         version: config.version,
@@ -158,6 +161,62 @@ function register(router) {
       return r;
     });
     await audit(ctx, body.decision === 'approve' ? 'admin.user_verified' : 'admin.verification_declined', { targetType: 'user', targetId: result.user_id, details: { paymentRef: result.payment_ref } });
+    return { ok: true };
+  });
+
+  // Mobile Money plan payments: the founder checks the MoMo account, then approves or declines.
+  router.get('/api/admin/momo', staff, async (ctx) => {
+    const status = ctx.query.get('status') || 'pending';
+    if (!['pending', 'approved', 'declined'].includes(status)) throw bad('Unknown status.');
+    const rows = await db.many(
+      `SELECT m.*, u.display_name, u.email, u.avatar_file_id, u.seen_at, u.is_verified, u.role, u.status AS user_status, u.created_at AS user_created_at,
+              u.last_login_at, u.verified_at, u.locked_until, u.plan AS user_plan, u.plan_until, u.id AS uid
+         FROM momo_requests m JOIN users u ON u.id = m.user_id
+        WHERE m.status = $1 ORDER BY m.created_at ${status === 'pending' ? 'ASC' : 'DESC'} LIMIT 100`,
+      [status]
+    );
+    return {
+      requests: rows.map((r) => ({
+        id: r.id, status: r.status, plan: r.plan, period: r.period, amount: r.amount, currency: r.currency,
+        momoRef: r.momo_ref, payerName: r.payer_name, payerNumber: r.payer_number, note: r.note, createdAt: r.created_at, decidedAt: r.decided_at,
+        user: adminUser({ ...r, id: r.uid, status: r.user_status, created_at: r.user_created_at, plan: r.user_plan }),
+      })),
+    };
+  });
+
+  router.post('/api/admin/momo/:id', founderOnly, async (ctx) => {
+    if (!UUID_RE.test(ctx.params.id)) throw notFound('Payment not found.');
+    const body = await ctx.json();
+    if (!['approve', 'decline'].includes(body.decision)) throw bad('Decision must be approve or decline.');
+    const note = typeof body.note === 'string' ? str(body.note, 200) || '' : '';
+    let reward = null;
+    const result = await db.tx(async (c) => {
+      const r = (await c.query("UPDATE momo_requests SET status = $2, note = $3, decided_at = now(), decided_by = $4 WHERE id = $1 AND status = 'pending' RETURNING *",
+        [ctx.params.id, body.decision === 'approve' ? 'approved' : 'declined', note, ctx.user.id])).rows[0];
+      if (!r) throw notFound('This payment was already handled.');
+      if (body.decision !== 'approve') return { request: r, until: null };
+      const user = (await c.query('SELECT * FROM users WHERE id = $1 FOR UPDATE', [r.user_id])).rows[0];
+      const until = plans.extendUntil(user, r.plan, r.period);
+      await c.query('UPDATE users SET plan = $2, plan_until = $3, updated_at = now() WHERE id = $1', [user.id, r.plan, until]);
+      // Recorded as a payment too, so revenue and the member's history include it.
+      const reference = `MOMO-${String(r.momo_ref).toUpperCase()}`;
+      await c.query(
+        `INSERT INTO payments (user_id, provider, reference, plan, period, amount, currency, status, channel, plan_until, paid_at)
+         VALUES ($1, 'momo', $2, $3, $4, $5, $6, 'success', 'mobile_money', $7, now()) ON CONFLICT (reference) DO NOTHING`,
+        [user.id, reference, r.plan, r.period, r.amount * 100, r.currency, until]
+      );
+      reward = await referrals.rewardInviter(c, user, reference);
+      return { request: r, until };
+    });
+    const r = result.request;
+    const name = plans.PLANS[r.plan].name;
+    if (body.decision === 'approve') {
+      push.notify(r.user_id, { title: `Payment received: ${name} is active`, body: `Thank you. ${name} is on until ${new Date(result.until).toDateString().slice(4)}. Your daily signals are ready, and your TEMPOFX VIP invite is on the Plans page.`, url: '/plans', tag: 'payment', urgent: true });
+      if (reward && reward.inviterId) push.notify(reward.inviterId, { title: `You earned ${reward.days} free Pro days`, body: 'A friend you invited just upgraded. Thank you for sharing TEMPOFX.', url: '/invite', tag: 'referral' });
+    } else {
+      push.notify(r.user_id, { title: 'Your MoMo payment could not be confirmed', body: note || 'We could not find this payment. Please check the Transaction ID, or message the TEMPOFX team.', url: '/plans', tag: 'payment' });
+    }
+    await audit(ctx, body.decision === 'approve' ? 'admin.momo_approved' : 'admin.momo_declined', { targetType: 'user', targetId: r.user_id, details: { plan: r.plan, period: r.period, amount: r.amount, momoRef: r.momo_ref } });
     return { ok: true };
   });
 

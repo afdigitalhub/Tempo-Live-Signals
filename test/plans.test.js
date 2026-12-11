@@ -317,3 +317,54 @@ test('the public pricing list works without an account', async () => {
     await app.stop();
   }
 });
+
+test('Mobile Money: member pays, sends the Transaction ID, founder approves and the plan switches on', async () => {
+  resetDatabase();
+  const srv = await startServer();
+  try {
+    const f = client(srv.base);
+    await f.post('/api/auth/register', { displayName: 'Founder', email: 'founder@tempofx.test', password: 'StrongPass2026' });
+    await f.put('/api/admin/config', { verification_pay_number: '0557219270', verification_pay_name: 'Fameye Adonle' });
+    const m = client(srv.base);
+    await m.post('/api/auth/register', { displayName: 'Ama', email: 'ama@momo.test', password: 'StrongPass2026' });
+
+    let p = (await m.get('/api/plans')).data;
+    assert.equal(p.payments.ready, false);
+    assert.equal(p.momo.number, '0557219270');
+    assert.equal(p.momo.pending, false);
+
+    const badRef = await m.post('/api/plans/momo', { plan: 'pro', period: 'month', momoRef: 'x', payerName: 'Ama', payerNumber: '12' });
+    assert.equal(badRef.status, 400);
+    assert.ok(badRef.data.error.details.fields.momoRef && badRef.data.error.details.fields.payerNumber);
+
+    const ok = await m.post('/api/plans/momo', { plan: 'pro', period: 'month', momoRef: '52134567890', payerName: 'Ama Mensah', payerNumber: '024 123 4567' });
+    assert.equal(ok.status, 200, JSON.stringify(ok.data));
+    assert.equal(ok.data.momo.pending, true);
+    assert.equal(ok.data.momo.last.amount, 70);
+    assert.equal((await m.post('/api/plans/momo', { plan: 'pro', period: 'week', momoRef: '52134567891', payerName: 'Ama', payerNumber: '0241234567' })).status, 400, 'one at a time');
+
+    const q = await f.get('/api/admin/momo');
+    assert.equal(q.data.requests.length, 1);
+    const r = q.data.requests[0];
+    assert.equal(r.momoRef, '52134567890');
+    assert.equal(r.payerNumber, '0241234567');
+    assert.equal((await m.post(`/api/admin/momo/${r.id}`, { decision: 'approve' })).status, 403, 'members cannot approve');
+    assert.equal((await f.post(`/api/admin/momo/${r.id}`, { decision: 'approve' })).status, 200);
+    assert.equal((await f.post(`/api/admin/momo/${r.id}`, { decision: 'approve' })).status, 404, 'approved once only');
+
+    p = (await m.get('/api/plans')).data;
+    assert.equal(p.current.plan, 'pro');
+    assert.equal(p.momo.pending, false);
+    assert.equal(p.momo.last.status, 'approved');
+    assert.ok(p.history.some((h) => h.status === 'success' && h.amount === 70 && h.channel === 'mobile_money'));
+    const o = (await f.get('/api/admin/overview')).data;
+    assert.equal(o.counts.revenueTotal, 70);
+
+    // The same Transaction ID cannot be used again.
+    const again = await m.post('/api/plans/momo', { plan: 'pro', period: 'month', momoRef: '52134567890', payerName: 'Ama', payerNumber: '0241234567' });
+    assert.equal(again.status, 400);
+    assert.match(again.data.error.message, /already been sent/);
+  } finally {
+    await srv.stop();
+  }
+});

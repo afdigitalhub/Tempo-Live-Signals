@@ -10,7 +10,7 @@ const db = require('../db');
 const { bad, notFound, HttpError } = require('../lib/http');
 const { requireUser } = require('../lib/router');
 const { limiter } = require('../lib/security');
-const { audit, publicUser, getConfig } = require('../lib/common');
+const { audit, publicUser, getConfig, str } = require('../lib/common');
 const plans = require('../lib/plans');
 const paystack = require('../lib/paystack');
 const referrals = require('../lib/referrals');
@@ -77,6 +77,22 @@ async function catalogue() {
   });
 }
 
+// The founder's MoMo details, and the member's latest Mobile Money payment.
+async function momoInfo(userId) {
+  const rows = await db.many("SELECT key, value FROM app_config WHERE key IN ('verification_pay_number', 'verification_pay_name')");
+  const c = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const last = await db.one('SELECT * FROM momo_requests WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1', [userId]);
+  return {
+    number: typeof c.verification_pay_number === 'string' ? c.verification_pay_number : '',
+    name: typeof c.verification_pay_name === 'string' ? c.verification_pay_name : '',
+    pending: Boolean(last && last.status === 'pending'),
+    last: last ? {
+      id: last.id, plan: last.plan, period: last.period, amount: last.amount, currency: last.currency, momoRef: last.momo_ref,
+      status: last.status, note: last.note, createdAt: last.created_at, decidedAt: last.decided_at,
+    } : null,
+  };
+}
+
 function register(router) {
   // Public price list (website pricing page): no account needed.
   router.get('/api/public/plans', async () => ({
@@ -95,8 +111,56 @@ function register(router) {
       currency: plans.CURRENCY,
       current: { plan: current.id, until: current.until, unlimited: current.unlimited },
       payments: { ready: config.services().payments.configured },
+      momo: await momoInfo(ctx.user.id),
       history: last.map(publicPayment),
     };
+  });
+
+  // Pay by Mobile Money: the member sends money to the founder's MoMo number, then the transaction ID here.
+  router.post('/api/plans/momo', requireUser, async (ctx) => {
+    const body = await ctx.json();
+    const planId = body.plan;
+    const period = body.period;
+    if (!['pro', 'promax'].includes(planId)) throw bad('Choose Pro or Pro Max.');
+    if (!plans.PERIODS[period]) throw bad('Choose 1 week, 1 month or 3 months.');
+    if (plans.isStaff(ctx.user)) throw bad('Your account already has every feature, with no limits.');
+    const current = plans.planOf(ctx.user);
+    if (plans.RANK[current.id] > plans.RANK[planId]) {
+      throw bad(`You are on ${plans.PLANS[current.id].name} until ${new Date(current.until).toUTCString().slice(5, 16)}. You can renew ${plans.PLANS[current.id].name} or choose Pro after it ends.`);
+    }
+    const info = await momoInfo(ctx.user.id);
+    if (!info.number) throw bad('Mobile Money payment is not open right now. Please message the TEMPOFX team.');
+    if (info.pending) throw bad('You already have a payment waiting for approval. It will be checked shortly.');
+    const momoRef = str(body.momoRef, 40);
+    const payerName = str(body.payerName, 60);
+    const payerNumber = String(body.payerNumber || '').replace(/[\s-]/g, '');
+    const errors = {};
+    if (!momoRef || !/^[A-Za-z0-9.]{4,40}$/.test(momoRef)) errors.momoRef = 'Enter the Transaction ID from your MoMo message, for example 52134567890.';
+    if (!payerName || payerName.length < 2) errors.payerName = 'Enter the name on the MoMo account you paid from.';
+    if (!/^(\+?233|0)\d{9}$/.test(payerNumber)) errors.payerNumber = 'Enter the MoMo number you paid from, for example 0241234567.';
+    if (Object.keys(errors).length) throw bad('Please check the details.', { fields: errors });
+    limiter.hit(`momo:${ctx.user.id}`, 6, 60 * 60 * 1000);
+    const price = (await plans.prices())[planId][period];
+    let row;
+    try {
+      row = await db.one(
+        `INSERT INTO momo_requests (user_id, plan, period, amount, currency, momo_ref, payer_name, payer_number)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [ctx.user.id, planId, period, price, plans.CURRENCY, momoRef, payerName, payerNumber]
+      );
+    } catch (err) {
+      if (err.code === '23505') throw bad('This Transaction ID has already been sent. If you think this is a mistake, message the TEMPOFX team.');
+      throw err;
+    }
+    await audit(ctx, 'plan.momo_submitted', { targetType: 'momo', targetId: row.id, details: { plan: planId, period, amount: price } });
+    // Tell the founder and admins at once, so they can check their MoMo and approve.
+    const staff = await db.many("SELECT id FROM users WHERE role IN ('founder', 'admin') AND status = 'active'");
+    staff.forEach((s) => push.notify(s.id, {
+      title: `MoMo payment to check: GH₵${price}`,
+      body: `${ctx.user.display_name} paid for ${plans.PLANS[planId].name} (${plans.PERIOD_LABELS[period]}). Transaction ID ${momoRef}. Tap to approve.`,
+      url: '/admin?tab=momo', tag: `momo-${row.id}`, urgent: true,
+    }));
+    return { momo: await momoInfo(ctx.user.id) };
   });
 
   router.post('/api/plans/checkout', requireUser, async (ctx) => {
@@ -228,4 +292,5 @@ async function reconcilePending() {
   return applied;
 }
 
-module.exports = { register, settle, publicPayment, reconcilePending };
+module.exports = {
+  momoInfo, register, settle, publicPayment, reconcilePending };

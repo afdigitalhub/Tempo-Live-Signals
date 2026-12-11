@@ -1,6 +1,6 @@
 import { telegramCard } from '../telegram.js';
 import { api } from '../api.js';
-import { h, clear, icon, verifiedBadge, toast, loading, errorBlock } from '../ui.js';
+import { h, clear, icon, verifiedBadge, toast, loading, errorBlock, field, showFieldErrors, timeAgo } from '../ui.js';
 
 // Plans: pick Free, Pro or Pro Max, pay with MoMo or card on Paystack, and the plan switches on by itself.
 
@@ -116,6 +116,81 @@ export async function render(root, ctx) {
       : null);
 
   const toggle = h('div', { class: 'period-toggle', role: 'radiogroup', 'aria-label': 'How long' });
+
+  // Pay by Mobile Money while online checkout is not live: the founder confirms and the plan switches on.
+  const momoOn = !data.payments.ready && data.momo && data.momo.number;
+  const momoBox = h('section', { class: 'panel panel-pad momo-pay', id: 'momo-pay', hidden: true });
+  const PERIOD_TEXT = { week: '1 week', month: '1 month', quarter: '3 months' };
+  const drawMomoStatus = (m) => {
+    data.momo = m;
+    const last = m.last;
+    if (m.pending && last) {
+      momoBox.hidden = false;
+      clear(momoBox,
+        h('div', { class: 'momo-status pending' },
+          h('span', { class: 'spin-dot' }),
+          h('div', null,
+            h('b', null, `Payment received for checking: ${planName(last.plan)}, ${PERIOD_TEXT[last.period]}`),
+            h('p', null, `Transaction ID ${last.momoRef}, sent ${timeAgo(last.createdAt)}. The TEMPOFX team is confirming it on Mobile Money. Your plan switches on as soon as it is approved, and you will get a notification.`))));
+      return true;
+    }
+    return false;
+  };
+  const openMomo = (p) => {
+    const price = p.prices[period];
+    const ref = h('input', { class: 'input', maxlength: 40, inputmode: 'numeric', autocomplete: 'off', placeholder: 'For example 52134567890' });
+    const payer = h('input', { class: 'input', maxlength: 60, autocomplete: 'name', placeholder: 'Name on the MoMo account' });
+    const num = h('input', { class: 'input', maxlength: 15, inputmode: 'tel', autocomplete: 'tel', placeholder: 'For example 0241234567' });
+    const ff = {
+      momoRef: field('Transaction ID', ref, 'It is in the confirmation SMS you get after paying.'),
+      payerName: field('Name you paid from', payer),
+      payerNumber: field('MoMo number you paid from', num),
+    };
+    const submit = h('button', { class: `btn ${p.id === 'promax' ? 'btn-gold' : 'btn-primary'} btn-block`, type: 'submit' }, 'I have paid, activate my plan');
+    const form = h('form', { class: 'form momo-form', novalidate: true }, ff.momoRef, ff.payerName, ff.payerNumber, submit);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      submit.disabled = true;
+      showFieldErrors(ff, null);
+      try {
+        const r = await api.post('/api/plans/momo', { plan: p.id, period, momoRef: ref.value, payerName: payer.value, payerNumber: num.value });
+        drawMomoStatus(r.momo);
+        draw();
+        toast('Sent. Your plan switches on as soon as the payment is confirmed.', 'ok');
+        momoBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch (err) {
+        showFieldErrors(ff, err);
+        toast(err.message, 'error');
+        submit.disabled = false;
+      }
+    });
+    const copy = h('button', { class: 'btn btn-ghost btn-sm', type: 'button' }, 'Copy number');
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(data.momo.number); toast('Number copied', 'ok'); } catch { toast(data.momo.number); }
+    });
+    const last = data.momo.last;
+    momoBox.hidden = false;
+    clear(momoBox,
+      h('div', { class: 'panel-head' },
+        h('div', null,
+          h('h2', null, `Pay for ${p.name}, ${PERIOD_TEXT[period]}`),
+          h('p', { class: 'muted' }, 'Pay with Mobile Money. Your plan switches on as soon as the TEMPOFX team confirms the payment.')),
+        h('b', { class: 'momo-amount' }, money(price, data.currency))),
+      last && last.status === 'declined'
+        ? h('div', { class: 'alert alert-error' }, h('b', null, 'Your last payment could not be confirmed. '), last.note || 'Please check the Transaction ID and try again.')
+        : null,
+      h('div', { class: 'momo-to' },
+        h('span', { class: 'muted' }, 'Send to this MoMo number'),
+        h('b', { class: 'momo-number' }, data.momo.number),
+        data.momo.name ? h('span', null, `Name: ${data.momo.name}`) : null,
+        copy),
+      h('ol', { class: 'momo-steps' },
+        h('li', null, 'Open your MoMo menu or app and choose Send money (MTN, Telecel Cash or AirtelTigo Money).'),
+        h('li', null, 'Send exactly ', h('b', null, money(price, data.currency)), ' to ', h('b', null, data.momo.number), '. For the reference, write ', h('b', null, 'TEMPOFX'), '.'),
+        h('li', null, 'Copy the Transaction ID from the confirmation SMS and enter it below.')),
+      form);
+    momoBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const grid = h('div', { class: 'plan-grid' });
 
   const card = (p) => {
@@ -126,7 +201,14 @@ export async function render(root, ctx) {
     if (cur.unlimited) cta = h('span', { class: 'plan-cta-note' }, 'Included in your account');
     else if (p.id === 'free') cta = h('span', { class: 'plan-cta-note' }, isCurrent ? 'Your current plan' : 'Included with every account');
     else if (lower) cta = h('span', { class: 'plan-cta-note' }, `Available after ${planName(cur.plan)} ends`);
-    else if (!data.payments.ready) cta = h('button', { class: 'btn btn-ghost btn-block', type: 'button', disabled: true }, 'Payments open shortly');
+    else if (!data.payments.ready && !momoOn) cta = h('button', { class: 'btn btn-ghost btn-block', type: 'button', disabled: true }, 'Payments open shortly');
+    else if (!data.payments.ready && data.momo.pending) cta = h('button', { class: 'btn btn-ghost btn-block', type: 'button', disabled: true }, 'Payment being confirmed');
+    else if (!data.payments.ready) {
+      const btn = h('button', { class: `btn ${p.id === 'promax' ? 'btn-gold' : 'btn-primary'} btn-block`, type: 'button' },
+        isCurrent ? `Add ${period === 'quarter' ? '3 months' : `1 ${period}`} to ${p.name}` : `Get ${p.name}`);
+      btn.addEventListener('click', () => openMomo(p));
+      cta = btn;
+    }
     else {
       const btn = h('button', { class: `btn ${p.id === 'promax' ? 'btn-gold' : 'btn-primary'} btn-block`, type: 'button' },
         isCurrent ? `Add ${period === 'quarter' ? '3 months' : `1 ${period}`} to ${p.name}` : `Get ${p.name}`);
@@ -158,18 +240,24 @@ export async function render(root, ctx) {
     clear(grid, data.plans.map(card));
   };
   draw();
+  if (momoOn) drawMomoStatus(data.momo);
 
   const paid = data.history.filter((p) => p.status === 'success');
   clear(root,
     h('div', { class: 'page-head' }, h('div', null,
       h('h1', null, 'Plans'),
-      h('p', { class: 'lede' }, 'Pay with mobile money or any card. Your plan switches on the moment the payment goes through.'))),
+      h('p', { class: 'lede' }, momoOn
+        ? 'Pay with Mobile Money (MTN, Telecel or AirtelTigo). Your plan switches on as soon as the payment is confirmed.'
+        : 'Pay with mobile money or any card. Your plan switches on the moment the payment goes through.'))),
     status,
     data.current.plan !== 'free' || data.current.unlimited ? telegramCard({ vipFirst: true }) : null,
-    h('div', { class: 'plans-bar' }, toggle, payMethods()),
+    h('div', { class: 'plans-bar' }, toggle, momoOn ? null : payMethods()),
     grid,
+    momoBox,
     h('section', { class: 'plan-facts panel panel-pad' },
-      h('div', null, h('b', null, 'Instant'), h('p', null, 'Paystack confirms your payment and TEMPOFX turns your plan on by itself, usually within seconds.')),
+      momoOn
+        ? h('div', null, h('b', null, 'Quick'), h('p', null, 'The TEMPOFX team confirms Mobile Money payments and switches your plan on, usually within minutes.'))
+        : h('div', null, h('b', null, 'Instant'), h('p', null, 'Paystack confirms your payment and TEMPOFX turns your plan on by itself, usually within seconds.')),
       h('div', null, h('b', null, 'No auto-charge'), h('p', null, 'Plans end on their own. You only pay again if you choose to renew.')),
       h('div', null, h('b', null, 'From anywhere'), h('p', null, 'Prices are in Ghana cedis. Cards from any country work; your bank converts the amount for you.'))),
     cur.unlimited ? null : h('a', { class: 'upgrade-card plan-invite', href: '/invite', 'data-link': true },

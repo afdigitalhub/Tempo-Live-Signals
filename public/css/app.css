@@ -1562,3 +1562,15 @@ body.tm-locked .bottomnav, body.tm-locked .ast-root { display: none !important; 
 .coach-rules ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.45; }
 .coach-focus { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent, #2f8cff) 12%, transparent); font-size: 14px; }
 .coach-actions { justify-content: space-between; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+
+/* Pay with Mobile Money */
+.momo-pay { scroll-margin-top: 80px; }
+.momo-amount { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
+.momo-to { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); margin: 4px 0 14px; }
+.momo-to .muted { flex-basis: 100%; font-size: 13px; }
+.momo-number { font-size: 24px; font-weight: 800; letter-spacing: 0.02em; }
+.momo-to .btn { margin-left: auto; }
+.momo-steps { margin: 0 0 16px; padding-left: 20px; display: grid; gap: 8px; font-size: 14px; line-height: 1.5; }
+.momo-status { display: flex; gap: 12px; align-items: flex-start; }
+.momo-status p { margin: 4px 0 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.tab-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 999px; background: var(--sell, #ef4444); color: #fff; font-size: 11px; font-weight: 700; }

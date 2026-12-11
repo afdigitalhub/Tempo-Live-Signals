@@ -151,7 +151,7 @@ async function fixedReply(kind, name) {
     const p = await plans.prices();
     const pay = (await paymentsReady())
       ? 'Pay inside the app with MTN MoMo, Telecel Cash, AirtelTigo Money or any Visa or Mastercard. Your plan switches on within seconds, and nothing renews unless you pay again.'
-      : `Online payment in the app is opening soon. To join now, message the TEMPOFX team: ${CONTACT_EMAIL} or WhatsApp ${CONTACT_PHONE}.`;
+      : 'Pay inside the app with Mobile Money (MTN, Telecel Cash or AirtelTigo Money): open Plans, choose your plan, send the amount to the number shown and enter the Transaction ID. Your plan switches on as soon as the payment is confirmed. Nothing renews unless you pay again.';
     return {
       text: '💎 TEMPOFX plans\n\n'
         + 'Free\n3 chart analyses to try TEMPOFX, live charts, journal and Academy Module 1.\n\n'
@@ -167,7 +167,7 @@ async function fixedReply(kind, name) {
       text: '👑 TEMPOFX VIP group\n\n'
         + 'The VIP group is private and only for Pro and Pro Max members.\n\n'
         + '1. Open TEMPOFX and create your free account.\n'
-        + `2. Go to Plans and choose Pro or Pro Max${ready ? '.' : ` (online payment opens soon; until then message the team at ${CONTACT_EMAIL}).`}\n`
+        + `2. Go to Plans and choose Pro or Pro Max${ready ? '.' : ', and pay with Mobile Money right there.'}\n`
         + '3. Your private VIP invite appears on your Dashboard as soon as your plan is active.\n\n'
         + 'For safety, the VIP link is never shared here or in public.',
       keyboard: back(),
@@ -247,7 +247,7 @@ async function botSystem(name, { group = false, isFounder = false, channel = 'Te
   const p = await plans.prices();
   const pay = (await paymentsReady())
     ? 'Payment is inside the app with mobile money (MTN, Telecel, AirtelTigo) or Visa/Mastercard; the plan switches on in seconds.'
-    : `Online payment inside the app is opening soon; until then people who want to join can message the TEMPOFX team (${CONTACT_EMAIL}, WhatsApp ${CONTACT_PHONE}).`;
+    : 'Payment is inside the app with Mobile Money (MTN, Telecel, AirtelTigo): on the Plans page the member chooses a plan, sends the amount to the MoMo number shown, and enters the Transaction ID; the plan switches on as soon as the TEMPOFX team confirms it, usually within minutes.';
   const { marketContext } = require('../analysis/prompt');
   const news = require('./news');
   const now = new Date();

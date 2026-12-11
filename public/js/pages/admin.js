@@ -324,7 +324,7 @@ async function money(el) {
       const [o, r] = await Promise.all([api.get('/api/admin/overview'), api.get(`/api/admin/payments?status=${status}`)]);
       const c = o.counts;
       clear(head,
-        r.ready ? null : h('div', { class: 'alert alert-info' }, h('b', null, 'Payments are not open yet. '), 'When the Paystack secret key is added, members can pay with MoMo or card and their plan switches on by itself.'),
+        r.ready ? null : h('div', { class: 'alert alert-info' }, h('b', null, 'Paystack is not live yet. '), 'Members pay you by Mobile Money on the Plans page and you approve them above. When Paystack is live, payments switch plans on by themselves.'),
         r.ready && !r.live ? h('div', { class: 'alert alert-info' }, h('b', null, 'Test mode. '), 'Paystack is connected with a test key, so no real money moves. Switch to the live key to start earning.') : null,
         h('section', { class: 'panel', style: 'margin-bottom:18px' },
           h('div', { class: 'stat-strip cc-stats' },
@@ -359,10 +359,52 @@ async function money(el) {
     onclick: (e) => { status = k; chips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === e.currentTarget)); load(); },
   }, label)));
   const refBox = h('div');
-  clear(el, head, h('section', { class: 'panel panel-pad' },
-    h('div', { class: 'panel-head' }, h('h2', null, 'Payments'), h('span', { class: 'muted' }, 'Paystack pays out to your MoMo the next working day')),
+  // Mobile Money payments waiting for the founder: check the MoMo account, then approve.
+  const momoQueue = h('div', { class: 'cc-requests' });
+  const loadMomo = async () => {
+    try {
+      const { requests: rs } = await api.get('/api/admin/momo');
+      if (!rs.length) return clear(momoQueue);
+      clear(momoQueue, h('section', { class: 'panel panel-pad cc-req-panel', style: 'margin-bottom:18px' },
+        h('div', { class: 'panel-head' }, h('h2', null, `Mobile Money to confirm (${rs.length})`), h('span', { class: 'muted' }, 'Check your MoMo for this Transaction ID and amount, then approve')),
+        h('div', { class: 'cc-list' }, rs.map((r) => {
+          const decide = (decision) => async (e) => {
+            let note = '';
+            if (decision === 'decline') {
+              note = window.prompt('Reason shown to the member (optional)', 'We could not find this payment on Mobile Money.') ?? null;
+              if (note === null) return;
+            } else if (!window.confirm(`Did you receive ${cedis(r.amount, r.currency)} from ${r.payerName} (${r.payerNumber}), Transaction ID ${r.momoRef}?`)) return;
+            e.currentTarget.disabled = true;
+            try {
+              await api.post(`/api/admin/momo/${r.id}`, { decision, note });
+              toast(decision === 'approve' ? `${r.user.displayName} is now on ${PLAN_NAMES[r.plan]}` : 'Payment declined', 'ok');
+            } catch (err) { toast(err.message, 'error'); }
+            loadMomo();
+            load();
+          };
+          return h('article', { class: 'cc-member cc-pay' },
+            presenceAvatar(r.user, false),
+            h('div', { class: 'cc-who' },
+              h('b', null, r.user.displayName),
+              h('small', null, r.user.email),
+              h('div', { class: 'cc-paid' },
+                h('span', null, h('em', null, 'Wants'), `${PLAN_NAMES[r.plan]}, ${PERIOD_NAMES[r.period]}`),
+                h('span', null, h('em', null, 'Transaction ID'), r.momoRef),
+                h('span', null, h('em', null, 'Paid from'), `${r.payerName}, ${r.payerNumber}`),
+                h('span', null, h('em', null, 'Sent'), dateTime(r.createdAt)))),
+            h('div', { class: 'cc-pay-amount' },
+              h('b', null, cedis(r.amount, r.currency)),
+              h('div', { class: 'form-actions', style: 'margin-top:8px' },
+                h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: decide('approve') }, 'Approve'),
+                h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: decide('decline') }, 'Decline'))));
+        }))));
+    } catch (err) { clear(momoQueue, errorBlock(err.message, loadMomo)); }
+  };
+  clear(el, momoQueue, head, h('section', { class: 'panel panel-pad' },
+    h('div', { class: 'panel-head' }, h('h2', null, 'Payments'), h('span', { class: 'muted' }, 'Paystack payments and confirmed Mobile Money payments')),
     chips, list), refBox);
   load();
+  loadMomo();
   api.get('/api/admin/referrals').then((r) => {
     clear(refBox, h('section', { class: 'panel panel-pad', style: 'margin-top:18px' },
       h('div', { class: 'panel-head' }, h('h2', null, 'Top inviters'), h('span', { class: 'muted' }, `${r.totals.joined} joined through invites, ${r.totals.paid} upgraded`)),
@@ -596,5 +638,11 @@ export function render(root, ctx) {
       h('div', { class: 'hello' }, h('h1', null, 'Command centre'), me.isFounder ? founderBadge() : null),
       h('p', { class: 'lede' }, 'Everyone on TEMPOFX, who is online, verification, platform health and settings. Only you and your admins can see this page. Every action is recorded in the audit log.'))),
     bar, body);
-  show('members');
+  show(new URLSearchParams(location.search).get('tab') === 'momo' ? 'money' : 'members');
+  // A red count on Payments when Mobile Money payments are waiting.
+  api.get('/api/admin/overview').then((o) => {
+    const n = o.counts.pendingMomo;
+    const tab = bar.querySelector('[data-key="money"]');
+    if (n && tab) tab.append(h('span', { class: 'tab-count' }, String(n)));
+  }).catch(() => {});
 }
