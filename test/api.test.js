@@ -279,6 +279,9 @@ test('an unreadable screenshot asks for a clearer image instead of guessing', as
   assert.equal(a.status, 'needs_clearer_image');
   assert.equal(a.decision, null);
   assert.match(a.report.readabilityIssue, /glare/);
+  const q = (await c.get('/api/analyses/quota')).data;
+  assert.equal(q.used, 0, 'a screenshot the engine could not read does not use up a free analysis');
+  assert.equal(q.remaining, 5);
 });
 
 test('inconsistent AI levels are overruled to WAIT before reaching the trader', async () => {

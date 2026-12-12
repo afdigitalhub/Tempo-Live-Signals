@@ -7,6 +7,7 @@ const { sessionOf } = require('../broker/sync');
 const { HttpError, bad, notFound } = require('../lib/http');
 const { requireUser, requireRole } = require('../lib/router');
 const { audit, UUID_RE, getConfig } = require('../lib/common');
+const { limiter } = require('../lib/security');
 const { storeImage } = require('./profile');
 const { analyseAll, reviewChart, AnalysisError } = require('../analysis/provider');
 const { combineReports, normalizeInstrument, normalizeTimeframe } = require('../analysis/validate');
@@ -129,12 +130,12 @@ function serialize(a) {
   };
 }
 
-// Analyses allowed by the member's plan. Failed analyses never count. Free is a fixed trial; paid plans are per 24 hours.
+// Analyses allowed by the member's plan. Failed analyses and unclear screenshots never count. Free is a fixed trial; paid plans are per 24 hours.
 async function quota(user) {
   const p = plans.planOf(user);
   const total = !p.unlimited && p.rules.analyses.per === 'total';
   const { n } = await db.one(
-    `SELECT count(*)::int AS n FROM analyses WHERE user_id = $1 AND status <> 'failed' AND ($2 OR created_at > now() - interval '24 hours')`,
+    `SELECT count(*)::int AS n FROM analyses WHERE user_id = $1 AND status NOT IN ('failed', 'needs_clearer_image') AND ($2 OR created_at > now() - interval '24 hours')`,
     [user.id, total]
   );
   if (p.unlimited) return { used: n, limit: null, remaining: null, per: 'day', plan: p.id, unlimited: true };
@@ -182,6 +183,8 @@ function register(router) {
     const hints = parseHints((k) => ctx.query.get(k));
     const q = await quota(ctx.user);
     if (q.remaining === 0) throw limitError(q);
+    // Unclear screenshots don't use up the plan, so cap uploads per hour to keep the engine fair for everyone.
+    if (!q.unlimited) limiter.hit(`analyse:${ctx.user.id}`, 20, 60 * 60 * 1000);
     const file = await storeImage(ctx, 'analysis');
     if (file.width && file.height && (file.width < 300 || file.height < 200)) {
       await db.query('DELETE FROM files WHERE id = $1', [file.id]);
