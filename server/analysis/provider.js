@@ -438,9 +438,10 @@ async function analyseAll(args, { timeoutMs = 35_000 } = {}) {
   const engines = config.ai.engines;
   if (!engines.length) throw new AnalysisError('The analysis engine is not connected yet.');
   // Speed: as soon as one engine has a good answer, the others get a short grace period to agree
-  // (GRACE_MS), and never past the soft deadline. A late engine is left out of that chart's result.
-  const GRACE_MS = Number(process.env.AI_GRACE_MS) || 2500;
-  const SOFT_DEADLINE_MS = Number(process.env.AI_SOFT_DEADLINE_MS) || 10000;
+  // (WAIT_CHECK_MS for a WAIT, TRADE_CHECK_MS for a trade). A late engine is left out of that chart's result.
+  // The second engine usually answers 10 to 14 seconds in. A first WAIT now waits for it (up to WAIT_CHECK_MS),
+  // so a trade the other engine sees is never lost just because it was a few seconds slower.
+  const WAIT_CHECK_MS = Number(process.env.AI_WAIT_CHECK_MS) || 16000;
   const TRADE_CHECK_MS = Number(process.env.AI_TRADE_CHECK_MS) || 22000;
   const t0 = Date.now();
   // An engine whose account is out of credit is skipped for 10 minutes instead of slowing every chart.
@@ -473,7 +474,7 @@ async function analyseAll(args, { timeoutMs = 35_000 } = {}) {
         // (up to TRADE_CHECK_MS) before it is shown: a trade is never published on one analysis if the other can still answer.
         const isTrade = r.raw && (r.raw.decision === 'BUY' || r.raw.decision === 'SELL');
         const elapsed = Date.now() - t0;
-        const wait = isTrade ? Math.max(0, TRADE_CHECK_MS - elapsed) : Math.max(0, Math.min(GRACE_MS, SOFT_DEADLINE_MS - elapsed));
+        const wait = Math.max(0, (isTrade ? TRADE_CHECK_MS : WAIT_CHECK_MS) - elapsed);
         timer = setTimeout(finish, wait);
       }
     }));

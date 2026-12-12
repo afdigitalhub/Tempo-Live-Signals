@@ -8,7 +8,7 @@ process.env.AI_PROVIDER = '';
 process.env.AI_MODEL = 'claude-sonnet-5-5'; // wrong provider on purpose: must be ignored
 process.env.OPENAI_API_KEY = 'sk-proj-test-only';
 process.env.AI_HEDGE_MS = '200';
-process.env.AI_GRACE_MS = '300';
+process.env.AI_WAIT_CHECK_MS = '1000';
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://postgres:localpw@127.0.0.1:5433/tempofx_test';
 
 const test = require('node:test');
@@ -270,7 +270,7 @@ test('speed: a slow engine never holds the answer back; an engine out of credit 
   let took = Date.now() - t;
   assert.ok(took >= 2900 && took < 4500, `a trade waits for the second analysis (${took} ms)`);
   assert.equal(combineReports(results).report.consensus, 'Double-checked: 2 of 2 analyses agree on SELL.');
-  // A WAIT is shown quickly; the slow engine is left out.
+  // A WAIT waits for the other engine only up to the WAIT check time (1 s in tests), then the slow engine is left out.
   const waitReading = sellReading({ top: { decision: 'WAIT' } });
   global.fetch = async (url) => {
     calls.push({ url });
@@ -328,5 +328,5 @@ test('a weaker single analysis waits for a second opinion', () => {
   const weaker = sellReading({ evidence: { momentum_supports: false, indicators_support: false, room_to_target: false } });
   const single = combineReports([tag('A', weaker)]);
   if (single.decision === 'WAIT') assert.ok(single.report.downgradeReasons.length > 0);
-  assert.ok(single.decision === 'WAIT' || single.confidence >= 75, `a single-check trade needs 75 (got ${single.confidence})`);
+  assert.ok(single.decision === 'WAIT' || single.confidence >= require('../server/analysis/validate').SINGLE_TRADE_MIN, `a single-check trade needs the single-check minimum (got ${single.confidence})`);
 });

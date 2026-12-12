@@ -4,8 +4,8 @@
 // It recalculates risk-to-reward, computes the confidence score, checks every price,
 // and downgrades BUY/SELL to WAIT whenever the evidence or the numbers do not hold up.
 
-const TRADE_THRESHOLD = 65; // minimum confidence for BUY or SELL
-const SINGLE_TRADE_MIN = 75; // when only one analysis answered, a trade needs this much evidence on its own
+const TRADE_THRESHOLD = 62; // minimum confidence for BUY or SELL
+const SINGLE_TRADE_MIN = 72; // when only one analysis answered, a trade needs this much evidence on its own
 const MIN_RR_TP1 = 1.5; // small loss, bigger win: TP1 must pay at least 1.5 times the risk
 const MIN_RR_TP2 = 2.5;
 const MAX_SCORE = 90; // the highest score any setup can show
