@@ -214,7 +214,11 @@ async function tick(now = new Date()) {
     return job[0];
   } catch (err) {
     console.error(JSON.stringify({ level: 'error', msg: 'telegram channel post failed', error: err.message }));
-    bot.notifyFounder('⚠️ I could not post the daily message in your Telegram channel. Please make me an admin there: open the channel › Admins › Add admin › TempofxSignalsBot › allow "Post messages".');
+    // Try again on the next run (for example once the founder makes the bot an admin); tell him only once a day.
+    await db.query('DELETE FROM job_runs WHERE key = $1', [`${job[0]}:${d}`]);
+    if (await claim(`tg-fail-notice:${d}`)) {
+      bot.notifyFounder('⚠️ I could not post today\'s message in your Telegram channel. Please make me an admin there: open the channel › Admins › Add admin › TempofxSignalsBot › allow "Post messages". I will post it as soon as I can.');
+    }
     return null;
   }
 }
