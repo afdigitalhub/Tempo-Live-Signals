@@ -1719,3 +1719,52 @@ body.mk-chart-open .ast-root { display: none; }
 .tg-post b { display: block; }
 .tg-post small { display: block; margin-top: 2px; }
 .tg-post-btns { display: flex; gap: 8px; }
+
+/* News that moves gold: a one-line card on Markets and the full guide */
+.gn-card { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line-soft); background: var(--navy); border-radius: 16px; padding: 10px 12px 10px 14px; margin: -4px 0 12px; }
+.gn-badge { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: rgba(245, 181, 68, .12); color: var(--wait); }
+.gn-badge svg { width: 19px; height: 19px; }
+.gn-body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px 18px; flex-wrap: wrap; }
+.gn-title b { display: block; font-size: 14.5px; color: var(--ink); }
+.gn-title small { display: block; font-size: 12.5px; color: var(--muted); }
+.gn-moves { display: flex; gap: 6px 16px; flex-wrap: wrap; }
+.gn-move { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); line-height: 1.35; }
+.gn-move svg { flex: none; width: 16px; height: 16px; }
+.gn-move b { font-weight: 800; }
+.gn-move.up svg, .gn-move.up b { color: var(--buy); }
+.gn-move.down svg, .gn-move.down b { color: var(--sell); }
+.gn-move.plain { color: var(--ink-2); }
+.gn-all { flex: none; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--ink); font-weight: 700; font-size: 13px; cursor: pointer; }
+.gn-all:hover { border-color: var(--blue); }
+.gn-guide { border: 1px solid var(--line-soft); background: var(--navy); border-radius: 18px; padding: 18px 18px 14px; margin-bottom: 14px; }
+.gn-guide-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.gn-guide-head h2 { margin: 0; font-size: 20px; letter-spacing: -.02em; color: var(--ink); }
+.gn-guide-head p { margin: 4px 0 0; font-size: 13.5px; color: var(--muted); max-width: 520px; }
+.gn-rule { font-size: 12.5px; font-weight: 700; color: var(--accent-ink); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; }
+.gn-rows { display: grid; }
+.gn-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr); gap: 6px 16px; align-items: center; padding: 11px 8px; border-top: 1px solid var(--line-soft); border-radius: 10px; }
+.gn-row.next { background: rgba(59, 123, 255, .08); box-shadow: inset 3px 0 0 var(--blue); }
+.gn-name b { font-size: 15px; color: var(--ink); margin-right: 8px; }
+.gn-name small { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.gn-impact { font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 6px; vertical-align: 2px; }
+.gn-impact.high { color: var(--sell); background: rgba(240, 80, 110, .12); }
+.gn-impact.medium { color: var(--wait); background: rgba(245, 181, 68, .12); }
+.gn-foot { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0; padding-top: 12px; border-top: 1px solid var(--line-soft); font-size: 13px; color: var(--muted); }
+.gn-foot svg { flex: none; width: 16px; height: 16px; color: var(--wait); margin-top: 1px; }
+.gn-dialog { width: min(760px, calc(100vw - 20px)); max-height: calc(100vh - 40px); padding: 0; border: 0; border-radius: 20px; background: transparent; color: var(--text); overflow: auto; }
+.gn-dialog::backdrop { background: rgba(3, 8, 20, .72); backdrop-filter: blur(3px); }
+.gn-dialog .gn-guide { margin: 0; padding-top: 20px; }
+.gn-close { position: sticky; top: 10px; float: right; margin: 10px 10px -46px 0; z-index: 1; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--raised); color: var(--ink); font-size: 20px; line-height: 1; cursor: pointer; }
+.gn-dialog .gn-guide-head { padding-right: 44px; }
+@media (max-width: 640px) {
+  .gn-card { align-items: flex-start; padding: 10px 10px 10px 12px; gap: 10px; }
+  .gn-badge { width: 32px; height: 32px; }
+  .gn-body { gap: 6px; }
+  .gn-moves { flex-direction: column; gap: 2px; }
+  .gn-move { white-space: nowrap; }
+  .gn-move { font-size: 12.5px; }
+  .gn-all { min-height: 36px; padding: 0 10px; font-size: 12.5px; }
+  .gn-row { grid-template-columns: 1fr; gap: 4px; padding: 11px 4px; }
+  .gn-guide { padding: 14px 12px 12px; }
+  .gn-guide-head h2 { font-size: 18px; }
+}

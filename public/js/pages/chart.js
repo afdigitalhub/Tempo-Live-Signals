@@ -4,6 +4,7 @@ import { h, clear, icon } from '../ui.js';
 import { getTheme, onThemeChange } from '../theme.js';
 import { chartTerminal } from '../markets/terminal.js';
 import { todayCard } from '../today.js';
+import { goldNewsCard, goldNewsGuide } from '../gold-news.js';
 import { INSTRUMENTS, bySymbol, pipValue, profitLoss, lotSize, margin, riskReward, SESSIONS, sessionStatus, forexClosed } from '../markets/calc.js';
 
 const TABS = [
@@ -237,7 +238,8 @@ export function render(root, ctx) {
     h('div', { class: 'page-head chart-head' },
       h('div', null, h('h1', null, 'Markets'), tab === 'chart' ? null : h('p', { class: 'lede' }, 'Live prices, the news calendar, trading calculators and market hours. Everything you need before you trade.')),
       h('a', { class: 'btn btn-primary btn-sm', href: '/analyse', 'data-link': true }, icon('analyse'), 'Analyse a screenshot')),
-    tape.el, tabs, tab === 'chart' ? todayCard() : null, body));
+    tape.el, tabs, tab === 'chart' ? todayCard() : null, tab === 'chart' ? goldNewsCard() : null,
+    tab === 'calendar' ? goldNewsGuide() : null, body));
   let remount = null;
   let stop = null;
   if (tab === 'chart') { const t = chartTerminal(body, ctx); remount = t.remount; stop = t.stop; }
