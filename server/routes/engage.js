@@ -151,11 +151,12 @@ async function fetchText(url) {
 
 async function goldCandles() {
   const out = new Map();
+  if (process.env.NODE_ENV === 'test') return out; // tests pass their own candles
   try {
     const csv = await fetchText('https://stooq.com/q/d/l/?s=xauusd&i=d');
     for (const line of csv.trim().split('\n').slice(1)) {
-      const [date, open, , , close] = line.split(',');
-      if (/^\d{4}-\d{2}-\d{2}$/.test(date) && Number(open) > 0 && Number(close) > 0) out.set(date, { open: Number(open), close: Number(close) });
+      const [date, open, high, low, close] = line.split(',');
+      if (/^\d{4}-\d{2}-\d{2}$/.test(date) && Number(open) > 0 && Number(close) > 0) out.set(date, { open: Number(open), high: Number(high) || null, low: Number(low) || null, close: Number(close) });
     }
   } catch (err) {
     console.error(JSON.stringify({ level: 'warn', msg: 'gold prices (stooq) failed', error: err.message }));
@@ -166,7 +167,7 @@ async function goldCandles() {
     const r = j.chart.result[0];
     r.timestamp.forEach((ts, i) => {
       const q = r.indicators.quote[0];
-      if (q.open[i] > 0 && q.close[i] > 0) out.set(iso(new Date(ts * 1000)), { open: q.open[i], close: q.close[i] });
+      if (q.open[i] > 0 && q.close[i] > 0) out.set(iso(new Date(ts * 1000)), { open: q.open[i], high: q.high[i] || null, low: q.low[i] || null, close: q.close[i] });
     });
   } catch (err) {
     console.error(JSON.stringify({ level: 'warn', msg: 'gold prices (yahoo) failed', error: err.message }));
@@ -286,6 +287,7 @@ async function tick(now = new Date()) {
     ['morning brief', () => morningBrief(now)],
     ['check-in messages', () => nudges(now)],
     ['trader of the week', () => weeklyAward(now)],
+    ['telegram channel post', () => require('../lib/telegram-posts').tick(now)],
   ];
   for (const [name, run] of jobs) {
     await run().catch((err) => console.error(JSON.stringify({ level: 'error', msg: `${name} failed`, error: err.message })));
@@ -302,4 +304,4 @@ function register(router) {
   });
 }
 
-module.exports = { register, tick, checkin, streakOf, todayFor, vote, resolvePolls, morningBrief, nudges, weeklyAward, openPollDay, nextWeekday, mondayOf };
+module.exports = { register, tick, goldCandles, checkin, streakOf, todayFor, vote, resolvePolls, morningBrief, nudges, weeklyAward, openPollDay, nextWeekday, mondayOf };

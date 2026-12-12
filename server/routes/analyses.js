@@ -5,7 +5,7 @@ const db = require('../db');
 const plans = require('../lib/plans');
 const { sessionOf } = require('../broker/sync');
 const { HttpError, bad, notFound } = require('../lib/http');
-const { requireUser } = require('../lib/router');
+const { requireUser, requireRole } = require('../lib/router');
 const { audit, UUID_RE, getConfig } = require('../lib/common');
 const { storeImage } = require('./profile');
 const { analyseAll, reviewChart, AnalysisError } = require('../analysis/provider');
@@ -280,7 +280,31 @@ function register(router) {
       [ctx.params.id, ctx.user.id, body.outcome]
     );
     if (!a) throw notFound('Only completed BUY or SELL analyses can record an outcome.');
+    // A signal the founder shared on Telegram gets its result posted under it.
+    require('../lib/telegram-posts').postResult(a).catch(() => {});
     return { analysis: serialize(a) };
+  });
+
+  // The founder or an admin shares one of their BUY or SELL analyses to the Telegram channel or VIP group.
+  router.get('/api/analyses/:id/telegram', requireRole('founder', 'admin'), async (ctx) => {
+    if (!UUID_RE.test(ctx.params.id)) throw notFound();
+    return { posted: await require('../lib/telegram-posts').postedTo(ctx.params.id) };
+  });
+  router.post('/api/analyses/:id/telegram', requireRole('founder', 'admin'), async (ctx) => {
+    if (!UUID_RE.test(ctx.params.id)) throw notFound();
+    const where = (await ctx.json()).where === 'vip' ? 'vip' : 'channel';
+    const a = await db.one("SELECT * FROM analyses WHERE id = $1 AND user_id = $2 AND status = 'completed' AND decision IN ('BUY','SELL')", [ctx.params.id, ctx.user.id]);
+    if (!a) throw notFound('Only your own completed BUY or SELL analyses can be posted.');
+    const tp = require('../lib/telegram-posts');
+    try {
+      await tp.postSignal(a, where);
+    } catch (err) {
+      throw bad(/chat not found|not enough rights|administrator|CHAT_WRITE|forbidden/i.test(err.message)
+        ? 'The bot cannot post there yet. Make TempofxSignalsBot an admin with "Post messages" in your channel, then try again.'
+        : `Telegram did not accept the post: ${err.message.replace(/^Telegram \w+ failed: /, '')}`);
+    }
+    await audit(ctx, 'telegram.signal_posted', { targetType: 'analysis', targetId: a.id, details: { where } });
+    return { posted: await tp.postedTo(a.id) };
   });
 
   router.delete('/api/analyses/:id', requireUser, async (ctx) => {

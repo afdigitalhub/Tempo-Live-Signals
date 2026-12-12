@@ -97,7 +97,7 @@ async function setup() {
     await call('setWebhook', {
       url: `${appUrl()}/api/telegram/bot`,
       secret_token: secret(),
-      allowed_updates: ['message', 'callback_query', 'business_message', 'my_chat_member'],
+      allowed_updates: ['message', 'callback_query', 'business_message', 'my_chat_member', 'chat_member'],
       max_connections: 20,
     });
     await call('setMyCommands', { commands: COMMANDS });
@@ -398,6 +398,16 @@ async function handleGroup(msg) {
 // The bot was added to or removed from a group.
 async function handleMembership(upd) {
   const chat = upd.chat;
+  // The founder made the bot an admin of his channel: it can now post the daily messages there.
+  if (chat && chat.type === 'channel') {
+    const st = upd.new_chat_member && upd.new_chat_member.status;
+    const fid = await founderId();
+    if (st === 'administrator' && fid && upd.from && upd.from.id === fid) {
+      await setConf('telegram_channel_id', chat.id);
+      notifyFounder(`✅ I'm now an admin in your channel "${String(chat.title || '').slice(0, 60)}". I'll post the morning brief on weekdays, a weekly wrap on Saturday and the week ahead on Sunday evening, and welcome new subscribers by name. Signals are posted only when you tap "Post to Telegram" on an analysis in the app.`);
+    }
+    return;
+  }
   if (!chat || (chat.type !== 'group' && chat.type !== 'supergroup')) return;
   const status = upd.new_chat_member && upd.new_chat_member.status;
   if (status === 'left' || status === 'kicked') {
@@ -495,9 +505,18 @@ async function handleUpdate(update) {
     else if (update.business_message) await handleMessage(update.business_message, update.business_message.business_connection_id);
     else if (update.callback_query) await handleCallback(update.callback_query);
     else if (update.my_chat_member) await handleMembership(update.my_chat_member);
+    else if (update.chat_member) {
+      // Someone subscribed to the channel: welcome them by name in the next post.
+      const u = update.chat_member;
+      const was = u.old_chat_member && u.old_chat_member.status;
+      const now = u.new_chat_member && u.new_chat_member.status;
+      if (u.chat && u.chat.type === 'channel' && now === 'member' && (was === 'left' || was === 'kicked')) {
+        await require('./telegram-posts').recordJoin(u.chat.id, u.new_chat_member.user);
+      }
+    }
   } catch (err) {
     log('error', 'telegram update failed', { error: err.message });
   }
 }
 
-module.exports = { configured, notifyFounder, setup, validSecret, handleUpdate, tidy, founderKey, fixedReply, aiReply, appUrl, CHANNEL, CONTACT_EMAIL, CONTACT_PHONE, _secret: secret };
+module.exports = { configured, notifyFounder, send, setup, validSecret, handleUpdate, tidy, founderKey, fixedReply, aiReply, appUrl, CHANNEL, CONTACT_EMAIL, CONTACT_PHONE, _secret: secret };

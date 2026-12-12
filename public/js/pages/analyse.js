@@ -198,13 +198,33 @@ function reportView(a, { onRerun, onDelete, onOutcome, user }) {
       : h('a', { class: 'btn btn-ghost', href: '/plans', 'data-link': true }, icon('crown'), 'Share card: Pro Max');
   }
 
+  // Founder and admins: post this signal to the Telegram channel or the VIP group. Its result follows by itself.
+  let tgBox = null;
+  if ((d === 'BUY' || d === 'SELL') && complete && user && user.isAdmin) {
+    tgBox = h('div', { class: 'tg-post' });
+    const paint = (posted) => {
+      const btn = (where, label) => h('button', { class: `btn btn-sm ${posted[where] ? 'btn-ghost' : 'btn-primary'}`, type: 'button', onclick: async (e) => {
+        const b = e.currentTarget;
+        if (posted[where] && !confirm('This signal is already posted there. Post it again?')) return;
+        b.disabled = true;
+        try { const r = await api.post(`/api/analyses/${a.id}/telegram`, { where }); paint(r.posted); toast(where === 'vip' ? 'Posted to your VIP group' : 'Posted to your Telegram channel', 'ok'); }
+        catch (err) { toast(err.message, 'error'); b.disabled = false; }
+      } }, icon(posted[where] ? 'check' : 'send'), posted[where] ? `${label}: posted` : label);
+      clear(tgBox,
+        h('div', null, h('b', null, 'Post this signal to Telegram'), h('small', { class: 'faint' }, 'When you record how it played out, the result is posted under it automatically.')),
+        h('div', { class: 'tg-post-btns' }, btn('channel', 'Channel'), btn('vip', 'VIP group')));
+    };
+    paint({ channel: false, vip: false });
+    api.get(`/api/analyses/${a.id}/telegram`).then((r) => paint(r.posted)).catch(() => {});
+  }
+
   const actions = h('div', { class: 'r-actions' },
     share,
     h('a', { class: 'btn btn-primary', href: '/analyse', 'data-link': true }, icon('upload'), 'Analyse another chart'),
     h('button', { class: 'btn btn-ghost', type: 'button', onclick: onDelete }, icon('trash'), 'Delete'));
 
   return h('div', { class: 'r-layout' },
-    h('div', { class: 'r-main' }, card, outcome, correct, actions),
+    h('div', { class: 'r-main' }, card, outcome, tgBox, correct, actions),
     h('div', { class: 'r-side' },
       a.imageUrl ? h('figure', { class: 'r-shot' }, h('img', { src: a.imageUrl, alt: `Uploaded chart${r.instrument ? ' for ' + r.instrument : ''}` }), h('figcaption', { class: 'faint' }, `Analysed ${dateTime(a.completedAt || a.createdAt)}${a.durationMs ? ` in ${Math.max(1, Math.round(a.durationMs / 1000))} s` : ''}`)) : null,
       details));
