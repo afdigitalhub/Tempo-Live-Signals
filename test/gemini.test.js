@@ -211,6 +211,21 @@ test('a single SELL against a WAIT gives WAIT (a trade needs the majority)', () 
   assert.equal(out.decision, 'WAIT');
 });
 
+test('a SELL plus an analysis that also saw a SELL but whose target was too close gives SELL with the checked levels', () => {
+  const tooClose = sellReading({ setup: { take_profit_1: 1.0850, take_profit_2: 1.0840 } });
+  const out = combineReports([tag('A', sellReading()), tag('B', tooClose)]);
+  assert.equal(out.decision, 'SELL');
+  assert.equal(out.report.setup.takeProfit1, 1.0812, 'the levels that passed the checks are used');
+  assert.match(out.report.consensus, /2 of 2 analyses see a SELL/);
+  assert.ok(out.confidence <= 80);
+});
+
+test('a SELL against an analysis that leaned BUY still gives WAIT', () => {
+  const buyTooClose = sellReading({ top: { decision: 'BUY' }, setup: { entry_low: 1.0866, entry_high: 1.0870, stop_loss: 1.0840, take_profit_1: 1.0880, take_profit_2: 1.0890 } });
+  const out = combineReports([tag('A', sellReading()), tag('B', buyTooClose)]);
+  assert.equal(out.decision, 'WAIT');
+});
+
 test('three engines: two SELL and one WAIT gives SELL', () => {
   const wait = sellReading({ top: { decision: 'WAIT' } });
   const out = combineReports([tag('A', sellReading()), tag('B', sellReading()), tag('C', wait)]);

@@ -414,6 +414,7 @@ function combineReports(results, hints = {}) {
   let chosen;
   let decision;
   let confidence;
+  let leanAgreement = null;
   const reasons = [];
   if (votes.BUY.length && votes.SELL.length) {
     chosen = best(completed);
@@ -428,10 +429,22 @@ function combineReports(results, hints = {}) {
       // Two analyses that agree can reach 90; a single analysis is capped at 80.
       confidence = Math.min(votes[dir].length >= 2 ? MAX_SCORE : SINGLE_CHECK_MAX, avg(votes[dir]) + (votes[dir].length === n && n > 1 ? 3 : 0));
     } else if (dir) {
-      chosen = best(votes[dir]);
-      decision = 'WAIT';
-      confidence = avg(votes.WAIT);
-      reasons.push(`Only ${votes[dir].length} of ${n} analyses see a ${dir}; the others say wait.`);
+      // An analysis that leaned the same way but whose own levels failed a check (target too close, a level off the
+      // chart) still sees the same trade: it agrees on direction, and the levels that passed every check are used.
+      const leaners = votes.WAIT.filter((o) => o.report && o.report.downgradedToWait && o.report.aiDecision === dir);
+      const against = votes.WAIT.filter((o) => o.report && o.report.downgradedToWait && ['BUY', 'SELL'].includes(o.report.aiDecision) && o.report.aiDecision !== dir);
+      if (!against.length && votes[dir].length + leaners.length > n / 2) {
+        chosen = best(votes[dir]);
+        decision = dir;
+        // Agreement on direction, not on every level: shown a little below a full double check.
+        confidence = Math.min(SINGLE_CHECK_MAX, avg(votes[dir]));
+        leanAgreement = { dir, agree: votes[dir].length + leaners.length };
+      } else {
+        chosen = best(votes[dir]);
+        decision = 'WAIT';
+        confidence = avg(votes.WAIT);
+        reasons.push(`Only ${votes[dir].length} of ${n} analyses see a ${dir}; the others say wait.`);
+      }
     } else {
       chosen = best(votes.WAIT);
       decision = 'WAIT';
@@ -465,7 +478,11 @@ function combineReports(results, hints = {}) {
     report.aiDecision = chosen.decision;
     report.downgradeReasons = [...reasons, ...(report.downgradeReasons || [])];
     report.setupIsConditional = Boolean(report.setup);
-    report.waitTrigger = report.waitTrigger || 'Wait until the chart gives a clearer signal that the engines agree on.';
+    const st = report.setup;
+    const zone = st && isNum(st.entryLow) && isNum(st.entryHigh) ? (st.entryLow === st.entryHigh ? `${st.entryLow}` : `${st.entryLow} to ${st.entryHigh}`) : null;
+    report.waitTrigger = report.waitTrigger || (zone
+      ? `Watch the ${zone} area. Take the ${chosen.decision} only if a candle closes in that area in the ${chosen.decision === 'BUY' ? 'upward' : 'downward'} direction, then upload a fresh screenshot to confirm.`
+      : 'Wait for the next clear candle close at a key level, then upload a fresh screenshot.');
   }
   const inst = String(chosen.instrument || '').toUpperCase();
   const closesAtWeekend = inst && !/BTC|ETH|SOL|XRP|USDT|CRYPTO|VOLATILITY|BOOM|CRASH|STEP|JUMP|^V\d|^R_/.test(inst);
@@ -479,6 +496,9 @@ function combineReports(results, hints = {}) {
   report.failedEngines = failed;
   const agree = completed.filter((o) => o.decision === decision).length;
   report.consensus = n > 1 ? `Double-checked: ${agree} of ${n} analyses agree on ${decision}.` : '';
+  if (leanAgreement && decision === leanAgreement.dir) {
+    report.consensus = `Double-checked: ${leanAgreement.agree} of ${n} analyses see a ${decision}. The levels shown are the ones that passed every safety check.`;
+  }
   if (completed.some((o) => o.review)) {
     report.consensus = `${report.consensus} The first two disagreed, so a joint review re-read the chart and settled it.`.trim();
     report.jointReview = true;
