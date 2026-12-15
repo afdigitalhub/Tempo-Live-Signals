@@ -89,7 +89,7 @@ async function welcomeLine(chatId) {
 
 async function newsBetween(from, to) {
   return db.many(
-    `SELECT title, currency, at FROM news_events WHERE impact = 'high' AND at >= $1 AND at < $2 ORDER BY at LIMIT 12`, [from, to]);
+    `SELECT title, currency, at, impact FROM news_events WHERE impact IN ('high', 'medium') AND at >= $1 AND at < $2 ORDER BY at LIMIT 12`, [from, to]);
 }
 
 async function lastGoldDay(now) {
@@ -137,8 +137,8 @@ async function morningPost(now = new Date()) {
     `☀️ Good morning, traders! ${longDay(now)}`,
     '',
     news.length
-      ? `📰 High-impact news today (GMT):\n${news.map((n) => `• ${hhmm(new Date(n.at))} ${n.currency} ${n.title}`).join('\n')}\nNo new trades 30 minutes before and after these.`
-      : '📰 No high-impact news today.',
+      ? `📰 News today (GMT):\n${news.map((n) => `• ${hhmm(new Date(n.at))} ${n.currency} ${n.title}${n.impact === 'high' ? ' 🔴 high impact' : ' 🟠 medium impact'}`).join('\n')}\nNo new trades 30 minutes before and after these.`
+      : '📰 No important news today.',
     '',
     '🕗 Sessions (GMT): London opens 08:00 · New York 13:00 · Busiest hours 13:00 to 16:00',
     goldLine(g),
@@ -185,7 +185,7 @@ async function weekAhead(now = new Date()) {
     '🗓️ The week ahead',
     '',
     news.length
-      ? `Big news this week (GMT):\n${news.slice(0, 8).map((n) => `• ${shortDay(new Date(n.at))} ${hhmm(new Date(n.at))} ${n.currency} ${n.title}`).join('\n')}`
+      ? `Big news this week (GMT):\n${news.slice(0, 8).map((n) => `• ${shortDay(new Date(n.at))} ${hhmm(new Date(n.at))} ${n.currency} ${n.title}${n.impact === 'high' ? ' 🔴' : ' 🟠'}`).join('\n')}`
       : 'No high-impact news on the calendar yet for this week.',
     '',
     '🔔 Forex opens tonight at about 22:00 GMT. Mondays often start slowly: let the market show its direction first.',

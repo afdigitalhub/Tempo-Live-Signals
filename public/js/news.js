@@ -66,7 +66,7 @@ export function newsShield({ compact = false } = {}) {
           h('span', { class: `news-impact ${e.impact}` }, e.impact === 'high' ? 'High' : 'Medium'),
           h('div', { class: 'grow' }, h('b', null, e.title), h('small', null, `${e.currency} · ${day(e.at)} ${time(e.at)}`)),
           h('span', { class: 'news-left' }, left(new Date(e.at).getTime() - now)))))
-        : h('p', { class: 'muted', style: 'margin:0' }, 'No high-impact news in the next 7 days. Signals run normally.'),
+        : h('p', { class: 'muted', style: 'margin:0' }, 'No important news in the next 7 days. Signals run normally.'),
       h('p', { class: 'muted news-foot' }, 'How TEMPOFX trades news: no trades before it or during the spike, when price jumps past stop losses. Once the spike settles, it looks for the move the market chose, with half the normal lot.')));
   };
   api.get('/api/news').then((r) => {

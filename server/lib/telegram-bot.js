@@ -281,11 +281,11 @@ async function botSystem(name, { group = false, isFounder = false, channel = 'Te
   const now = new Date();
   const ctx = marketContext(now);
   const ghana = now.toLocaleString('en-GB', { timeZone: 'Africa/Accra', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
-  let newsLine = 'No high-impact news is in the TEMPOFX News Shield for the next 7 days.';
+  let newsLine = 'No high- or medium-impact news is in the TEMPOFX News Shield for the next 7 days.';
   try {
-    const list = (await news.upcoming(24 * 7, now)).filter((e) => e.impact === 'high').slice(0, 6);
+    const list = (await news.upcoming(24 * 7, now)).filter((e) => e.impact === 'high' || e.impact === 'medium').slice(0, 8);
     if (list.length) {
-      newsLine = `High-impact news in the TEMPOFX News Shield (times in Ghana/GMT): ${list.map((e) => `${e.title} (${e.currency}) on ${new Date(e.at).toLocaleString('en-GB', { timeZone: 'Africa/Accra', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true })}${e.active ? `, shield ON now (${e.phase})` : ''}`).join('; ')}.`;
+      newsLine = `News in the TEMPOFX News Shield (times in Ghana/GMT; say each one's impact, and never say there is no news when one is listed): ${list.map((e) => `${e.title} (${e.currency}, ${e.impact} impact) on ${new Date(e.at).toLocaleString('en-GB', { timeZone: 'Africa/Accra', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true })}${e.active ? `, shield ON now (${e.phase})` : ''}`).join('; ')}.`;
     }
   } catch { /* news is optional */ }
   return `${SYSTEM}

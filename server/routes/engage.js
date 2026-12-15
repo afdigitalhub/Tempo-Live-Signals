@@ -217,10 +217,10 @@ async function morningBrief(now = new Date()) {
   if (isWeekend(d) || now.getUTCHours() < 7 || now.getUTCHours() >= 11) return false;
   if (!(await claim(`brief:${d}`))) return false;
   const events = await db.many(
-    `SELECT title, currency, at FROM news_events WHERE impact = 'high' AND at >= $1::date AND at < $1::date + 1 ORDER BY at`, [d]);
+    `SELECT title, currency, at, impact FROM news_events WHERE impact IN ('high', 'medium') AND at >= $1::date AND at < $1::date + 1 ORDER BY at`, [d]);
   const news = events.length
-    ? `${events.length} high-impact news today: ${events[0].title} at ${hhmm(new Date(events[0].at))} GMT${events.length > 1 ? ' and more' : ''}.`
-    : 'No high-impact news today.';
+    ? `${events.length === 1 ? 'News today' : `${events.length} news today`}: ${events[0].title} (${events[0].impact} impact) at ${hhmm(new Date(events[0].at))} GMT${events.length > 1 ? ' and more' : ''}.`
+    : 'No important news today.';
   await push.broadcast({
     title: 'Good morning ☀️ Your TEMPOFX market brief',
     body: `${news} London opens at 08:00, New York at 13:00 GMT. Vote in today's gold poll 📊`,
